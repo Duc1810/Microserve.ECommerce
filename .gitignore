@@ -132,3 +132,6 @@ bld/
 appsettings.Development.json
 appsettings.Local.json
 Services/Ecommerce.Production/models/
+
+!/Services/Ecommerce.User/
+/Services/Ecommerce.User/*.exe~
