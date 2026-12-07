@@ -1,9 +1,11 @@
-﻿using BuildingBlocks.Observability.BaseEntity;
+using BuildingBlocks.Observability.BaseEntity;
 using Notification.Data.Enums;
 
 namespace Notification.Data;
 public class Notification : Entity<int>
 {
+    public DateTime? PushedAt { get; set; }
+    public Guid? SourceOrderId { get; set; }
     public string UserId { get; set; } = default!;
     public string Title { get; set; } = string.Empty;
     public string? TitleUnsign { get; set; }
@@ -16,4 +18,3 @@ public class Notification : Entity<int>
 
     public string? Metadata { get; set; }
 }
-

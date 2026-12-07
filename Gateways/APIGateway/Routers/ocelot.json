@@ -83,13 +83,13 @@
       }
     },
     {
-      "SwaggerKey": "ecommerce-email",
+      "SwaggerKey": "ecommerce-notification",
       "UpstreamPathTemplate": "/gateway/email/{everything}",
       "UpstreamHttpMethod": [ "GET", "POST", "PUT", "DELETE", "OPTIONS" ],
       "DownstreamScheme": "http",
       "DownstreamHostAndPorts": [
         {
-          "Host": "emailAPI",
+          "Host": "notificationAPI",
           "Port": 8080
         }
       ],

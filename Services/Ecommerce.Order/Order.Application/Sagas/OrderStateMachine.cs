@@ -19,6 +19,7 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
         Event(() => OrderSubmitted, x => x.CorrelateById(m => m.Message.OrderId));
         Event(() => StockReserved, x => x.CorrelateById(m => m.Message.OrderId));
         Event(() => StockReservationFailed, x => x.CorrelateById(m => m.Message.OrderId));
+        Event(() => PaymentLinkCreated, x => x.CorrelateById(m => m.Message.OrderId));
         Event(() => PaymentCompleted, x => x.CorrelateById(m => m.Message.OrderId));
         Event(() => PaymentFailed, x => x.CorrelateById(m => m.Message.OrderId));
 
@@ -61,7 +62,12 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
                 })
         );
 
+        During(Completed, Ignore(PaymentLinkCreated));
+        During(Failed, Ignore(PaymentLinkCreated));
+
         During(StockReservedState,
+            When(PaymentLinkCreated)
+                .Then(ctx => ctx.Saga.PaymentUrl ??= ctx.Message.PaymentUrl),
             When(PaymentCompleted)
                 .Then(context => context.Saga.UpdatedAt = DateTime.UtcNow)
                 .TransitionTo(Completed)
@@ -103,6 +109,7 @@ public class OrderStateMachine : MassTransitStateMachine<OrderState>
     public Event<IOrderSubmittedEvent> OrderSubmitted { get; private set; } = null!;
     public Event<IStockReservedEvent> StockReserved { get; private set; } = null!;
     public Event<IStockReservationFailedEvent> StockReservationFailed { get; private set; } = null!;
+    public Event<IPaymentLinkCreatedEvent> PaymentLinkCreated { get; private set; } = null!;
     public Event<IPaymentCompletedEvent> PaymentCompleted { get; private set; } = null!;
     public Event<IPaymentFailedEvent> PaymentFailed { get; private set; } = null!;
 

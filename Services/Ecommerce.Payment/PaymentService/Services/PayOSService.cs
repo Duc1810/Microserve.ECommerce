@@ -1,10 +1,14 @@
-﻿using BuildingBlocks.Commands;
+using BuildingBlocks.Commands;
 using BuildingBlocks.Repository;
 using BuildingBlocks.Results;
 using MassTransit;
 using Microsoft.Extensions.Options;
 using PaymentService.Service;
 using PayOS;
+using Microsoft.EntityFrameworkCore;
+using PaymentService.Data;
+using PayOS.Exceptions;
+using PayOS.Models;
 using PayOS.Models.V2.PaymentRequests;
 using PayOS.Models.Webhooks;
 using System.Net;
@@ -14,23 +18,25 @@ namespace PaymentService.Services;
 public class PayOSService : IPayOSService
 {
     private readonly PayOSClient _client;
+    private readonly PaymentDbContext _db;
     private readonly ILogger<PayOSService> _logger;
     private readonly ITransactionService _transactionService;
 
     public PayOSService(
         IOptions<PayOSConfig> payOSConfig, 
         ILogger<PayOSService> logger, 
-        ITransactionService transactionService)
+        ITransactionService transactionService, PaymentDbContext db)
     {
         var config = payOSConfig.Value;
         _logger = logger;
         _client = new PayOSClient(config.ClientId, config.ApiKey, config.ChecksumKey);
         _transactionService = transactionService;
+        _db = db;
     }
 
-    public async Task<string> CreatePaymentLinkAsync(long orderCode, decimal amount, string description, string returnUrl, string cancelUrl)
+    public async Task<string> CreatePaymentLinkAsync(long orderCode, decimal amount, string description, string returnUrl, string cancelUrl, CancellationToken token = default)
     {
-        int intAmount = (int)Math.Round(amount);
+        int intAmount = decimal.ToInt32(amount);
         long expiredAt = DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeSeconds();
 
         try
@@ -45,16 +51,37 @@ public class PayOSService : IPayOSService
                 ExpiredAt = expiredAt,
             };
 
-            var response = await _client.PaymentRequests.CreateAsync(paymentRequest);
+            var response = await _client.PaymentRequests.CreateAsync(paymentRequest, new RequestOptions<CreatePaymentLinkRequest> { MaxRetries = 0, TimeoutMs = 20000, CancellationToken = token });
 
             _logger.LogInformation("Successfully created payment link for OrderCode {OrderCode}", orderCode);
 
+            if (response.OrderCode != orderCode || response.Amount != intAmount ||
+                !Uri.TryCreate(response.CheckoutUrl, UriKind.Absolute, out var checkout) || checkout.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidDataException("Provider returned an invalid payment link");
             return response.CheckoutUrl;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error creating PayOS payment link for OrderCode {OrderCode}", orderCode);
             throw;
+        }
+    }
+
+    public async Task<string?> FindPaymentLinkAsync(long orderCode, decimal amount, CancellationToken token)
+    {
+        try
+        {
+            var link = await _client.PaymentRequests.GetAsync(orderCode,
+                new RequestOptions { MaxRetries = 0, TimeoutMs = 20000, CancellationToken = token });
+            if (link.OrderCode != orderCode || link.Amount != amount || string.IsNullOrWhiteSpace(link.Id))
+                throw new InvalidDataException("Provider returned a mismatched payment link");
+            if (link.Status is PaymentLinkStatus.Cancelled or PaymentLinkStatus.Expired or PaymentLinkStatus.Failed)
+                throw new PaymentLinkUnavailableException($"Provider confirmed payment link {link.Status}");
+            return $"https://pay.payos.vn/web/{Uri.EscapeDataString(link.Id)}";
+        }
+        catch (NotFoundException)
+        {
+            return null;
         }
     }
 
@@ -68,8 +95,12 @@ public class PayOSService : IPayOSService
 
             _logger.LogInformation("Processing webhook for OrderCode {OrderCode}", webhookData.OrderCode);
 
-            // 2. Parse OrderId from Description
-            if (!Guid.TryParse(webhookData.Description, out Guid orderId))
+            // Resolve the signed code, with GUID descriptions supported for legacy links.
+            var ids = await _db.Database.SqlQuery<Guid>($"""
+                SELECT order_id AS "Value" FROM payment_attempts WHERE order_code = {webhookData.OrderCode}
+                """).ToListAsync();
+            var orderId = ids.FirstOrDefault();
+            if (ids.Count == 0 && !Guid.TryParse(webhookData.Description, out orderId))
             {
                 _logger.LogWarning("Invalid OrderId in webhook description: {Description}", webhookData.Description);
                 return Result<bool>.ResponseError("INVALID_ORDER_ID", "Description is not a valid Guid", HttpStatusCode.BadRequest);
@@ -117,6 +148,8 @@ public class PayOSService : IPayOSService
 
 public class PayOSConfig
 {
+    public string ReturnUrl { get; set; } = string.Empty;
+    public string CancelUrl { get; set; } = string.Empty;
     public string ClientId { get; set; } = string.Empty;
     public string ApiKey { get; set; } = string.Empty;
     public string ChecksumKey { get; set; } = string.Empty;

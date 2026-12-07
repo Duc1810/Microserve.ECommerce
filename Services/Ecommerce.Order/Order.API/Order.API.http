@@ -1,6 +1,23 @@
-@Order.API_HostAddress = http://localhost:5267
+@Gateway = http://localhost:5255
+@accessToken = {{$processEnv CHECKOUT_ACCESS_TOKEN}}
+@customerId = {{$processEnv CHECKOUT_CUSTOMER_ID}}
+# Generate once per checkout. Keep this value unchanged when replaying the request.
+@checkoutKey = 2ccf2584-d7b1-46b4-a165-82e6bd2173f8
 
-GET {{Order.API_HostAddress}}/weatherforecast/
-Accept: application/json
+### Submit twice to replay the first successful checkout
+POST {{Gateway}}/gateway/order/checkout
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: {{checkoutKey}}
+Content-Type: application/json
 
-###
+{
+  "customerId": "{{customerId}}",
+  "orderName": "Checkout example",
+  "shippingAddress": {
+    "userName": "checkout-example",
+    "emailAddress": "shopper@example.test",
+    "addressLine": "10 Example Road",
+    "state": "HCM",
+    "zipCode": "70000"
+  }
+}

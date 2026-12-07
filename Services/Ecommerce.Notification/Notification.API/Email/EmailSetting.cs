@@ -1,4 +1,4 @@
-﻿namespace Email.API.Options
+namespace Notification.API.Email
 {
     public class EmailSetting
     {

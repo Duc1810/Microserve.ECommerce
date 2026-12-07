@@ -13,6 +13,7 @@ public class OrderState : SagaStateMachineInstance
     public decimal TotalAmount { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+    public string? PaymentUrl { get; set; }
     public string? PaymentMethodId { get; set; }
     public string? FailureReason { get; set; }
     public string? ItemsJson { get; set; } // Store order items as JSON for simplicity

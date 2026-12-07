@@ -1,77 +1,96 @@
-﻿using BuildingBlocks.Commands;
+using BuildingBlocks.Commands;
+using Microsoft.Extensions.Caching.Distributed;
 using Order.Application.Abstractions;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Order.Application.Features.Commands.CheckoutOrder
 {
-    public class CheckoutHandler : ICommandHandler<CheckoutCommand, Result<CheckoutResponse>>
+    public class CheckoutHandler(
+        ICartServiceClient cartServiceClient,
+        IUnitOfWork unitOfWork,
+        IPublishEndpoint publishEndpoint,
+        DbContext db,
+        IDistributedCache cache,
+        ILogger<CheckoutHandler> logger) : ICommandHandler<CheckoutCommand, Result<CheckoutReceipt>>
     {
-        private readonly ICartServiceClient _cartServiceClient;
-        private readonly IUnitOfWork _unitOfWork;
-        private readonly IPublishEndpoint _publishEndpoint;
-        private readonly ILogger<CheckoutHandler> _logger;
+        private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-        public CheckoutHandler(
-            ICartServiceClient cartServiceClient,
-            IUnitOfWork unitOfWork,
-            IPublishEndpoint publishEndpoint,
-            ILogger<CheckoutHandler> logger)
+        public async Task<Result<CheckoutReceipt>> Handle(CheckoutCommand command, CancellationToken cancellationToken)
         {
-            _cartServiceClient = cartServiceClient;
-            _unitOfWork = unitOfWork;
-            _publishEndpoint = publishEndpoint;
-            _logger = logger;
-        }
-
-        public async Task<Result<CheckoutResponse>> Handle(CheckoutCommand request, CancellationToken cancellationToken)
-        {
-            _logger.LogInformation("Processing checkout for customer: {CustomerId}", request.CustomerId);
+            var request = command.Request;
+            var key = command.IdempotencyKey;
+            var cacheKey = $"order:checkout:v1:{request.CustomerId:N}:{key:N}";
+            var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, Json)));
 
             try
             {
-                // Get the latest Cart from CartService (Source of Truth)
-                var cartResult = await _cartServiceClient.GetCartByUserIdAsync(request.CustomerId, cancellationToken);
-                if (!cartResult.IsSuccess)
-                {
-                    return Result<CheckoutResponse>.Failure((Error)cartResult.Error!);
-                }
-                var cart = cartResult.Value;
-                if (cart == null || !cart.Items.Any())
-                {
-                    return Result<CheckoutResponse>.Failure("CART_EMPTY", "Cannot checkout an empty cart", HttpStatusCode.BadRequest);
-                }
-
-                // Ensure Customer data exists locally
-                await EnsureCustomerSync(request.CustomerId, request.ShippingAddress);
-
-                // Create Order Entity from Cart Data
-                var order = CreateOrderEntity(request, cart);
-
-                // Persist to Database
-                await _unitOfWork.GetRepository<OrderEntity>().AddAsync(order);
-
-                // Publish Event to Trigger SAGA (Stock & Payment).
-                // Must happen BEFORE SaveAsync: the EF outbox only captures
-                // Publish() calls made during the SaveChanges that follows.
-                await PublishCheckoutEvent(order, request.ShippingAddress, cancellationToken);
-
-                await _unitOfWork.SaveAsync();
-
-                // Return OrderId (Saga will eventually provide the Payment URL)
-                return Result<CheckoutResponse>.ResponseSuccess(new CheckoutResponse(order.Id, string.Empty));
+                var cached = await cache.GetStringAsync(cacheKey, cancellationToken);
+                if (cached != null && JsonSerializer.Deserialize<CheckoutReceipt>(cached, Json) is { Body: not null, RequestHash: not null } receipt)
+                    return Replay(receipt, hash);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger.LogError(ex, "Checkout failed for customer {CustomerId}", request.CustomerId);
-                return Result<CheckoutResponse>.Failure("CHECKOUT_ERROR", "An error occurred during checkout", HttpStatusCode.InternalServerError);
+                logger.LogWarning(ex, "Checkout cache read failed");
             }
+
+            CheckoutReceipt saved;
+            await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+            {
+                // Serialize checkouts for a customer, including creation of their first customer row.
+                // PostgreSQL releases this lock when the order/outbox transaction ends.
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({request.CustomerId.ToString("D")}, 0))", cancellationToken);
+                var existing = await db.Set<OrderEntity>().AsNoTracking()
+                    .Where(o => o.CustomerId == request.CustomerId && o.IdempotencyKey == key)
+                    .Select(o => new CheckoutReceipt(o.CheckoutRequestHash!, o.CheckoutStatusCode!.Value, o.CheckoutResponseBody!))
+                    .SingleOrDefaultAsync(cancellationToken);
+                if (existing != null)
+                {
+                    saved = existing;
+                }
+                else
+                {
+                    var cartResult = await cartServiceClient.GetCartByUserIdAsync(request.CustomerId, cancellationToken);
+                    if (!cartResult.IsSuccess)
+                        return Result<CheckoutReceipt>.Failure(cartResult.Error!.Value);
+
+                    var cart = cartResult.Value;
+                    if (cart == null || !cart.Items.Any())
+                        return Result<CheckoutReceipt>.Failure("CART_EMPTY", "Cannot checkout an empty cart", HttpStatusCode.BadRequest);
+
+                    await EnsureCustomerSync(request.CustomerId, request.ShippingAddress);
+                    var order = CreateOrderEntity(request, cart);
+                    var body = ApiResponseNew<CheckoutResponse>.Ok(new CheckoutResponse(order.Id, string.Empty), "Successful");
+                    saved = new CheckoutReceipt(hash, (int)HttpStatusCode.OK, JsonSerializer.Serialize(body, Json));
+                    order.RecordCheckout(key, hash, saved.StatusCode, saved.Body);
+                    await unitOfWork.GetRepository<OrderEntity>().AddAsync(order);
+                    await PublishCheckoutEvent(order, cancellationToken);
+                    await publishEndpoint.Publish(OrderNotification.From(order), cancellationToken);
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            try
+            {
+                await cache.SetStringAsync(cacheKey, JsonSerializer.Serialize(saved, Json),
+                    new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24) }, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Checkout cache write failed");
+            }
+            return Replay(saved, hash);
         }
 
-        private OrderEntity CreateOrderEntity(CheckoutCommand request, CartResponse cart)
+        private static Result<CheckoutReceipt> Replay(CheckoutReceipt saved, string hash)
+            => saved.RequestHash == hash
+                ? Result<CheckoutReceipt>.ResponseSuccess(saved)
+                : Result<CheckoutReceipt>.Failure("IDEMPOTENCY_CONFLICT",
+                    "This Idempotency-Key was already used with a different checkout request.", HttpStatusCode.Conflict);
+
+        private OrderEntity CreateOrderEntity(CheckoutRequest request, CartResponse cart)
         {
             var address = Address.Of(request.ShippingAddress.UserName, request.ShippingAddress.EmailAddress,
                                     request.ShippingAddress.AddressLine, request.ShippingAddress.State, request.ShippingAddress.ZipCode);
@@ -87,23 +106,21 @@ namespace Order.Application.Features.Commands.CheckoutOrder
 
         private async Task EnsureCustomerSync(Guid customerId, AddressDto address)
         {
-            var genericRepository = _unitOfWork.GetRepository<Customer>();
+            var genericRepository = unitOfWork.GetRepository<Customer>();
             var existing = await genericRepository.GetByPropertyAsync(c => c.Id == customerId);
             if (existing == null)
             {
                 var newCustomer = Customer.Create(customerId, address.UserName, address.EmailAddress);
                 await genericRepository.AddAsync(newCustomer);
-                await _unitOfWork.SaveAsync();
             }
         }
         private async Task PublishCheckoutEvent(
-        OrderEntity order,
-        AddressDto address,
-        CancellationToken cancellationToken)
+            OrderEntity order,
+            CancellationToken cancellationToken)
         {
-            _logger.LogInformation("[Checkout] Publishing OrderSubmittedEvent for OrderId: {OrderId}", order.Id);
+            logger.LogInformation("[Checkout] Publishing OrderSubmittedEvent for OrderId: {OrderId}", order.Id);
 
-            await _publishEndpoint.Publish<IOrderSubmittedEvent>(new
+            await publishEndpoint.Publish<IOrderSubmittedEvent>(new
             {
                 OrderId = order.Id,
                 UserId = order.CustomerId.ToString(),
@@ -118,7 +135,7 @@ namespace Order.Application.Features.Commands.CheckoutOrder
 
             }, cancellationToken);
 
-            _logger.LogInformation("[Saga] Order Submitted Event published successfully for OrderId: {OrderId}", order.Id);
+            logger.LogInformation("[Saga] Order Submitted Event published successfully for OrderId: {OrderId}", order.Id);
         }
     }
 }

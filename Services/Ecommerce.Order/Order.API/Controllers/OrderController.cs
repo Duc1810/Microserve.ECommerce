@@ -1,5 +1,8 @@
-﻿using BuildingBlocks.Observability.ApiResponse;
+using BuildingBlocks.Observability.ApiResponse;
+using System.Security.Claims;
+using System.Net;
 using MediatR;
+using Order.Application.Features.Queries.GetOrderPaymentLink;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Order.Application.Dtos;
@@ -32,9 +35,34 @@ namespace Order.API.Controllers
         }
 
         [HttpPost("checkout")]
-        public async Task<IActionResult> Checkout([FromBody] CheckoutCommand request)
+        public async Task<IActionResult> Checkout([FromBody] CheckoutRequest request, [FromHeader(Name = "Idempotency-Key")] string? key, CancellationToken cancellationToken)
         {
-            var result = await _mediator.Send(request);
+            var subject = User.FindFirst("sub")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (!Guid.TryParse(subject, out var customerId) || customerId != request.CustomerId)
+                return Forbid();
+
+            if (!Guid.TryParseExact(key, "D", out var idempotencyKey) || idempotencyKey == Guid.Empty)
+                return ResultToActionResultExtensions.Fail(HttpStatusCode.BadRequest, "INVALID_IDEMPOTENCY_KEY",
+                    "Supply a non-empty UUID in the Idempotency-Key header.");
+
+            var result = await _mediator.Send(new CheckoutCommand(request, idempotencyKey), cancellationToken);
+            if (!result.IsSuccess)
+                return result.ToActionResult();
+
+            return new ContentResult
+            {
+                StatusCode = result.Value!.StatusCode,
+                ContentType = "application/json; charset=utf-8",
+                Content = result.Value.Body
+            };
+        }
+
+        [HttpGet("{orderId:guid}/payment-link")]
+        public async Task<IActionResult> PaymentLink(Guid orderId, CancellationToken cancellationToken)
+        {
+            var subject = User.FindFirst("sub")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (!Guid.TryParse(subject, out var customerId)) return Forbid();
+            var result = await _mediator.Send(new GetOrderPaymentLink(orderId, customerId), cancellationToken);
             return result.ToActionResult();
         }
 

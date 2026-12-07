@@ -81,12 +81,6 @@ services:
       dockerfile: Gateways/APIGateway/Dockerfile
     image: api.gateway
 
-  emailAPI:
-    build:
-      context: .
-      dockerfile: Services/Ecommerce.Email/Email.API/Dockerfile
-    image: email.api
-
   notificationAPI:
     build:
       context: .

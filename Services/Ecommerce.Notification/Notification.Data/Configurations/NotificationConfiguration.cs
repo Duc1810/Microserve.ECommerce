@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 
@@ -11,6 +11,7 @@ namespace Notification.Data.Configurations
             b.ToTable("Notifications");
 
             b.HasKey(x => x.Id);
+            b.HasIndex(x => x.SourceOrderId).IsUnique();
 
             b.Property(x => x.UserId)
                 .IsRequired()

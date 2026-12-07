@@ -193,3 +193,11 @@ Assert.Equal(result1.Data.Id, result2.Data.Id);
 - Consider Redis caching for frequently accessed transactions
 - Cache idempotent key lookups for recent transactions
 - Implement cache invalidation on status updates
+
+### Initial payment links and rollout
+
+Set `PayOS__ReturnUrl` and `PayOS__CancelUrl` to the storefront's absolute callback URLs. Stop old payment consumers and drain or reconcile outstanding orders before cutover. Older unpaid links were created using timestamp codes without a durable order mapping. Recover those links from the provider before replaying their commands. Settled orders with a completed transaction are ignored by the new consumer.
+
+Startup applies the additive payment-attempt schema to the existing PostgreSQL database. One order has one provider code. An expired lease on an uncertain request triggers a lookup by that code. An absent or inconclusive lookup leaves the attempt in `unknown` for further reconciliation. Review persistent unknowns against the merchant dashboard, including cases where the worker stopped before the request reached payOS. Terminal results remain pending for publication until RabbitMQ acknowledges delivery. Redelivery after a broker acknowledgement and before the database update uses the same message ID.
+
+To run the payment recovery integration test, set `PAYMENT_TEST_POSTGRES` to a disposable PostgreSQL server with database creation privileges and run `dotnet test ../PaymentService.IntegrationTests` from the service directory. The test creates and removes its own database and uses an in-memory broker and a fake provider.

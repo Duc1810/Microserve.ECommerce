@@ -166,6 +166,14 @@ services:
     bindings:
       - port: 5267
     env:
+      - name: Redis__Host
+        value: redis
+      - name: Redis__Port
+        value: "6379"
+      - name: Redis__Password
+        value: redispass123
+      - name: Redis__IsSSL
+        value: "false"
       - name: ASPNETCORE_ENVIRONMENT
         value: Development
       - name: ASPNETCORE_URLS
@@ -185,31 +193,13 @@ services:
       - name: MessageBroker__Password
         value: guest
 
-  - name: emailapi
-    project: Services/Ecommerce.Email/Email.API/Email.API.csproj
-    bindings:
-      - port: 5139
-    env:
-      - name: ASPNETCORE_ENVIRONMENT
-        value: Development
-
-
-      - name: ConnectionStrings__DefaultConnection
-        value: "Host=basketdb;Port=5432;Database=BasketDb;Username=postgres;Password=postgres;Pooling=true"
-      - name: MessageBroker__Host
-        value: amqp://messagebroker:5672
-      - name: MessageBroker__UserName
-        value: guest
-      - name: MessageBroker__Password
-        value: guest
-      - name: MessageBroker__RoutingKeys__UserCreated
-        value: user.created
-
   - name: notificationapi
     project: Services/Ecommerce.Notification/Notification.API/Notification.API.csproj
     bindings:
       - port: 5151
     env:
+      - name: MessageBroker__RoutingKeys__UserCreated
+        value: user.created
       - name: ASPNETCORE_ENVIRONMENT
         value: Development
 

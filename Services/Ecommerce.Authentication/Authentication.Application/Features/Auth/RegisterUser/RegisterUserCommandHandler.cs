@@ -1,4 +1,4 @@
-﻿
+
 using Authentication.Domain.Enums;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Messaging.Events;
@@ -76,7 +76,7 @@ public class RegisterUserCommandHandler : ICommandHandler<RegisterUserCommand, R
 
             await _eventBus.PublishAsync(new UserCreatedEvent
             {
-                Email = "nguyenbaminhduc2019@gmail.com",
+                Email = normalizedEmail,
                 Token = token,
                 Title = "Xác thực tài khoản",
                 Message = "Click link để xác thực",

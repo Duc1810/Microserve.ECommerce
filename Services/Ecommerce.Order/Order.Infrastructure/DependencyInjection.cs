@@ -1,4 +1,4 @@
-﻿using BuildingBlocks.Messaging.MassTransit;
+using BuildingBlocks.Messaging.MassTransit;
 using BuildingBlocks.Repository;
 using Grpc.Net.Client;
 using MassTransit;
@@ -20,6 +20,7 @@ namespace Order.Infrastructure
         public static IServiceCollection AddInfrastructureServices
             (this IServiceCollection services, IConfiguration configuration)
         {
+            BuildingBlocks.Caching.Configuaration.RedisConfig.AddRedisConfiguration(services, configuration);
             var connectionString = configuration.GetConnectionString("DefaultConnection");
 
             services.AddScoped<ISaveChangesInterceptor, AuditableEntityInterceptor>();

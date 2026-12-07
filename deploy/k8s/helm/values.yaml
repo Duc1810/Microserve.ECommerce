@@ -157,6 +157,11 @@ services:
         port: 8080
 
     env:
+      Redis__Host: "redis-master"
+      Redis__Port: "6379"
+      Redis__Password: "redispass123"
+      Redis__IsSSL: "false"
+      Redis__Prefix: "ecommerce:dev:"
 
       ConnectionStrings__DefaultConnection: >
         Host=orderdb;
@@ -194,31 +199,11 @@ services:
 
       ConnectionStrings__RabbitMQ: "amqp://guest:guest@rabbitmq:5672"
 
+      PayOS__ReturnUrl: "" # Set to the public storefront return URL.
+      PayOS__CancelUrl: "" # Set to the public storefront cancellation URL.
       PayOS__ClientId: ""
       PayOS__ApiKey: ""
       PayOS__ChecksumKey: ""
-
-  emailapi:
-    image: email.api
-    type: ClusterIP
-    ports:
-      - name: http
-        port: 8080
-
-    env:
-
-      ConnectionStrings__DefaultConnection: >
-        Host=basketdb;
-        Port=5432;
-        Database=BasketDb;
-        Username=postgres;
-        Password=postgres
-
-      MessageBroker__Host: "amqp://rabbitmq:5672"
-      MessageBroker__UserName: "guest"
-      MessageBroker__Password: "guest"
-
-      MessageBroker__RoutingKeys__UserCreated: "user.created"
 
   notificationapi:
     image: notification.api
@@ -228,6 +213,7 @@ services:
         port: 8080
 
     env:
+      MessageBroker__RoutingKeys__UserCreated: user.created
 
       ConnectionStrings__DefaultConnection: >
         Host=basketdb;

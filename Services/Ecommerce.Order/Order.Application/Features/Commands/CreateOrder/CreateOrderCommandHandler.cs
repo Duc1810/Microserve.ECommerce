@@ -7,7 +7,6 @@ public class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Res
     private readonly IUnitOfWork _unitOfWork;
     private IPublishEndpoint _publishEndpoint;
     private readonly ILogger<CreateOrderCommandHandler> _logger;
-    private const string AppBaseUrl = "https://localhost:7180";
 
     public CreateOrderCommandHandler(IUnitOfWork unitOfWork, IPublishEndpoint publishEndpoint, ILogger<CreateOrderCommandHandler> logger)
     {
@@ -33,7 +32,7 @@ public class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Res
 
             // Must happen BEFORE SaveAsync: the EF outbox only captures
             // Publish() calls made during the SaveChanges that follows.
-            await PublishOrderCreatedAsync(order, request.Order, cancellationToken);
+            await _publishEndpoint.Publish(OrderNotification.From(order), cancellationToken);
 
             await _unitOfWork.SaveAsync();
 
@@ -100,33 +99,4 @@ public class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Res
         }
         return newOrder;
     }
-
-
-    private async Task PublishOrderCreatedAsync(
-        OrderEntity order,
-        OrderDto orderDto,
-        CancellationToken cancellationToken)
-    {
-        var createOrderEvent = new CreatedEvent
-        {
-            UserId = orderDto.CustomerId,
-            Title = Messages.OrderCreatedTitle,
-            Message = Messages.FormatOrderCreatedMessage(order.Id, order.OrderName, order.OrderItems.Count, order.TotalPrice),
-            Href = $"{AppBaseUrl}/Orders/{order.Id}",
-            Email = orderDto.ShippingAddress.EmailAddress,
-            FullName = orderDto.ShippingAddress.UserName,
-            OrderId = order.Id,
-            Price = order.TotalPrice,
-            TotalItem = order.OrderItems.Count,
-            Items = order.OrderItems.Select(oi => new CreatedEventItem
-            {
-                ProductId = oi.ProductId,
-                Quantity = oi.Quantity
-            }).ToList()
-        };
-
-        await _publishEndpoint.Publish(createOrderEvent, cancellationToken);
-    }
 }
-
-

@@ -1,4 +1,4 @@
-﻿namespace Email.API.Dtos
+namespace Notification.API.Email
 {
     public class EmailRequestDTO
     {

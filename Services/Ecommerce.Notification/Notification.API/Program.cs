@@ -1,4 +1,7 @@
-﻿using BuildingBlocks.Identity;
+using Notification.API.Email;
+using BuildingBlocks.EFCore;
+using MassTransit;
+using BuildingBlocks.Identity;
 using BuildingBlocks.Logging;
 using BuildingBlocks.Messaging.MassTransit;
 using BuildingBlocks.Observability.Authentication;
@@ -22,6 +25,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 
 builder.Services.AddDatabase(builder.Configuration);
+builder.Services.Configure<EmailSetting>(builder.Configuration.GetSection("EmailSetting"));
+builder.Services.AddScoped<EmailQueue>();
+builder.Services.AddSingleton<IEmailTransport, SmtpEmailTransport>();
+builder.Services.AddHostedService<EmailDeliveryWorker>();
 builder.Services.AddExceptionHandler<CustomExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddJwtAuthWithManualJwks(builder.Configuration);
@@ -55,7 +62,8 @@ builder.Services.AddScoped<INotificationDispatcher, SignalRNotificationDispatche
 SerilogConfig.Configure(builder, "NotificationService");
 builder.Services.AddMessageBroker(
     builder.Configuration,
-    typeof(NotificationCreatedEventConsumer).Assembly
+    typeof(NotificationCreatedEventConsumer).Assembly,
+    configureExtra: cfg => cfg.AddConsumers(typeof(EmailQueue).Assembly)
 );
 builder.Services.AddCors(options =>
 {
@@ -69,6 +77,7 @@ builder.Services.AddCors(options =>
 
 
 var app = builder.Build();
+app.UseMigration<ApplicationDbContext>();
 app.UseCors("frontend7171");
 app.UseHttpsRedirection();
 app.UseStatusCodePages();
