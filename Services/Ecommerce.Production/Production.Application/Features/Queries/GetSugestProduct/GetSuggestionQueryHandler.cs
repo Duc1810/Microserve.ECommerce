@@ -19,9 +19,20 @@ public class GetSuggestionQueryHandler : IQueryHandler<GetSuggestionsQuery, Resu
     }
     public async Task<Result<List<string>>> Handle(GetSuggestionsQuery request, CancellationToken cancellationToken)
     {
-        var productsName = await _elasticsearchService.GetSuggestionsAsync(request.Prefix, request.Limit, cancellationToken);
-        _logger.LogInformation($"Search elasticsearch tooks products: {productsName}");
-        return Result<List<string>>.ResponseSuccess(productsName);
+        try
+        {
+            var names = await _elasticsearchService.GetSuggestionsAsync(
+                request.Prefix, Math.Clamp(request.Limit, 1, 20), cancellationToken);
+            return Result<List<string>>.ResponseSuccess(names);
+        }
+        catch (SearchUnavailableException ex)
+        {
+            _logger.LogError(ex, "Search engine unavailable");
+            return Result<List<string>>.ResponseError(
+                code: ErrorCodes.ServiceUnavailable,
+                message: "Search is temporarily unavailable",
+                status: HttpStatusCode.ServiceUnavailable);
+        }
     }
 }
 

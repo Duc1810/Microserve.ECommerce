@@ -17,28 +17,21 @@ public class SearchProductsQueryHandler : IQueryHandler<SearchProductsQuery, Res
 
     public async Task<Result<SearchResponseDto>> Handle(SearchProductsQuery request, CancellationToken cancellationToken)
     {
+        // from + size above 10 000 is rejected by Elasticsearch
+        if (request.Page < 1 || request.PageSize < 1 || request.PageSize > 100 || (long)request.Page * request.PageSize > 10_000)
+        {
+            return Result<SearchResponseDto>.ResponseError(
+                code: ErrorCodes.BadRequest,
+                message: "page must be >= 1, pageSize 1-100, and page * pageSize <= 10000",
+                status: HttpStatusCode.BadRequest);
+        }
+
         try
         {
+            var filter = new SearchFilter(request.Category, request.MinPrice, request.MaxPrice, request.InStock == true);
             var (products, totalCount) = await _elasticsearchService.SearchProductsAsync(
-                request.Query,
-                request.Category,
-                request.MinPrice,
-                request.MaxPrice,
-                request.InStock,
-                request.Page,
-                request.PageSize,
-                cancellationToken);
-            _logger.LogInformation($"Search elasticsearch tooks products: {products}", products);
+                request.Query, filter, request.Page, request.PageSize, cancellationToken);
 
-            if (!products.Any())
-            {
-                return Result<SearchResponseDto>.ResponseError(
-                    code: ErrorCodes.NotFound,
-                    message: "Products not found",
-                    status: HttpStatusCode.NotFound
-                );
-            }
-            
             var productsDto = _mapper.Map<List<ProductDto>>(products);
 
             var searchResponsDto = new SearchResponseDto
@@ -60,6 +53,14 @@ public class SearchProductsQueryHandler : IQueryHandler<SearchProductsQuery, Res
 
             return Result<SearchResponseDto>.ResponseSuccess(searchResponsDto);
 
+        }
+        catch (SearchUnavailableException ex)
+        {
+            _logger.LogError(ex, "Search engine unavailable");
+            return Result<SearchResponseDto>.ResponseError(
+                code: ErrorCodes.ServiceUnavailable,
+                message: "Search is temporarily unavailable",
+                status: HttpStatusCode.ServiceUnavailable);
         }
         catch (Exception ex)
         {

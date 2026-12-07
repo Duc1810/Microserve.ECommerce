@@ -28,6 +28,12 @@ builder.WebHost.ConfigureKestrel(options =>
         o.Protocols = HttpProtocols.Http2;
     });
 
+    // REST for the gateway, health checks and Consul
+    options.ListenAnyIP(8080, o =>
+    {
+        o.Protocols = HttpProtocols.Http1;
+    });
+
     options.ListenAnyIP(7003, o =>
     {
         o.Protocols = HttpProtocols.Http1AndHttp2;

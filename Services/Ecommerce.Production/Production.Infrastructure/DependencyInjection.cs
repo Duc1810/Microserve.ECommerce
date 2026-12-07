@@ -19,6 +19,7 @@ using Production.Application.Features.Consumers.OrderCosumer;
 using Production.Infrastructure.Data;
 using Production.Infrastructure.Data.Configurations;
 using Production.Infrastructure.Services;
+using Production.Infrastructure.Services.Embedding;
 
 
 namespace Production.Infrastructure
@@ -39,13 +40,13 @@ namespace Production.Infrastructure
             services.AddSingleton<IVersionStore, RedisVersionStore>();
             services.AddScoped<Production.Application.Commons.Interfaces.ICacheService, RedisCacheService>();
             services.AddScoped<IElasticsearchService, ElasticsearchService>();
+            services.AddScoped<ICatalogVocabularyRefresher, CatalogVocabularyRefresher>();
 
-            var elasticsearchUrl = configuration.GetConnectionString("Elasticsearch")
-            ?? "http://localhost:9200";
+            services.Configure<SearchOptions>(configuration.GetSection("Search"));
+            var elasticsearchUrl = configuration["Elasticsearch:Uri"] ?? "http://localhost:9200";
             services.AddSingleton(sp =>
             {
-                var settings = new ElasticsearchClientSettings(new Uri(elasticsearchUrl))
-                    .DefaultIndex("products");
+                var settings = new ElasticsearchClientSettings(new Uri(elasticsearchUrl));
                 return new ElasticsearchClient(settings);
             });
 
@@ -53,16 +54,22 @@ namespace Production.Infrastructure
                 configuration,
                 typeof(ReserveStockConsumer).Assembly
             );
-            // register ollama service with http client factory
-            services.Configure<OllamaOptions>(configuration.GetSection("Ollama"));
-            services.AddHttpClient<IOllamaService, OllamaService>()
-            .ConfigureHttpClient((sp, client) =>
+            // bge-m3 runs in-process; the model files are mounted, see scripts/download-model.ps1
+            services.Configure<EmbeddingOptions>(configuration.GetSection("Embedding"));
+            services.AddSingleton<OnnxEmbeddingService>();
+            services.AddSingleton<IEmbeddingService>(sp =>
             {
-                var options = sp.GetRequiredService<IOptions<OllamaOptions>>().Value;
-
-                client.BaseAddress = new Uri(options.BaseUrl);
-                client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+                var model = sp.GetRequiredService<OnnxEmbeddingService>();
+                var options = sp.GetRequiredService<IOptions<EmbeddingOptions>>();
+                return options.Value.QueryCacheSize > 0 ? new CachedEmbeddingService(model, options) : model;
             });
+
+            // the reranker model (570 MB) is loaded only when switched on
+            services.Configure<RerankOptions>(configuration.GetSection("Search:Rerank"));
+            if (configuration.GetValue<bool>("Search:Rerank:Enabled"))
+                services.AddSingleton<IReranker, OnnxReranker>();
+            else
+                services.AddSingleton<IReranker, NoReranker>();
 
             //register s3 service
             services.Configure<S3Options>(configuration.GetSection("AWS"));
