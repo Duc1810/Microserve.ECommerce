@@ -213,6 +213,39 @@ The system is composed of **7 Core Microservices** and **6 Infrastructure Servic
 
 ### System Architecture
 
+#### Current service topology
+
+The gateway publishes host port 5255 and listens on port 8080 inside Compose. Each arrow below shows a configured route, client connection, or broker registration. The arrows describe connectivity across requests, rather than a single checkout sequence.
+
+```mermaid
+flowchart LR
+    Client -->|HTTP 5255| GW["Ocelot Gateway · container 8080"]
+    GW -->|auth| Auth["Authentication API · .NET"]
+    GW -->|product| Product["Product API · catalog and search"]
+    GW -->|cart| Cart["Cart API"]
+    GW -->|order| Order["Order API"]
+    GW -->|notification| Notify["Notification API"]
+    GW -->|email| Email["Email API"]
+    Cart -->|gRPC 7001| Product
+    Cart -->|HTTP| Order
+    Order -->|gRPC 5028| Cart
+    Order -->|HTTP| Payment["Payment API · .NET"]
+    Product -->|search index| ES[(Elasticsearch)]
+    Order --- RMQ["RabbitMQ · MassTransit"]
+    Product --- RMQ
+    Payment --- RMQ
+    subgraph Local["Separate Go process"]
+        GoUser["Go User Service · host 8090"]
+    end
+    GoUser -->|user records| PG[(PostgreSQL)]
+    GoUser -.->|startup metadata probe| Kafka[Kafka]
+```
+
+The broker lines show transport configuration. Event publishers and consumers depend on the message contract. Gateway routes are defined in [ocelot.json](Gateways/APIGateway/Routers/ocelot.json), and host ports and internal endpoints are defined in the [Compose override](docker-compose.override.yml).
+
+#### Earlier architecture sketch
+
+
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                         API Gateway (Ocelot)                     │
