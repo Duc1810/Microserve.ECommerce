@@ -31,9 +31,9 @@ public class OrderCreatedConsumer : IConsumer<CreatedEvent>
             var dbTransaction = _unitOfRepository.GetCurrentdTransaction();
 
             const string updateSql = @"
-            UPDATE Products 
-            SET Quantity = Quantity - @Qty 
-            WHERE Id = @Id AND (Quantity - @Qty >= 0)";
+            UPDATE ""Products""
+            SET quantity = quantity - @Qty
+            WHERE id = @Id AND (quantity - @Qty >= 0)";
 
             foreach (var item in sortedItems)
             {

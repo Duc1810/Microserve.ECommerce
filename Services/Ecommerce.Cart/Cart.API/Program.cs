@@ -14,12 +14,18 @@ builder.WebHost
         {
             o.Protocols = HttpProtocols.Http1;
         });
+
+        opt.ListenAnyIP(5028, o =>
+        {
+            o.Protocols = HttpProtocols.Http2;
+        });
     })
     .UseKestrel();
 SerilogConfig.Configure(builder, "CartService");
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
 builder.Services.AddPresentation(builder.Configuration);
+builder.Services.AddGrpc();
 var app = builder.Build();
 app.UseRouting();
 app.UseHttpsRedirection();
@@ -30,6 +36,7 @@ app.UseAuthorization();
 var apiVersionProvider = app.Services.GetRequiredService<IApiVersionDescriptionProvider>();
 app.UseCustomSwagger(apiVersionProvider);
 app.MapControllers();
+app.MapGrpcService<Cart.API.Services.CartServiceImpl>();
 app.Run();
 
 

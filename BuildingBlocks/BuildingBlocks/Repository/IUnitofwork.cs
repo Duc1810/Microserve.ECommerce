@@ -13,7 +13,7 @@ namespace BuildingBlocks.Repository
         Task CommitTransactionAsync();
         Task RollbackTransactionAsync();
         IDbConnection GetDbConnection();
-        IDbConnection? GetCurrentdTransaction();
+        IDbTransaction? GetCurrentdTransaction();
 
     }
 }

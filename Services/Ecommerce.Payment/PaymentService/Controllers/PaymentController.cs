@@ -1,6 +1,4 @@
 ﻿using Microsoft.AspNetCore.Mvc;
-using Net.payOS;
-using Net.payOS.Types;
 using PaymentService.Service;
 using PaymentService.Services;
 using PayOS.Models.Webhooks;

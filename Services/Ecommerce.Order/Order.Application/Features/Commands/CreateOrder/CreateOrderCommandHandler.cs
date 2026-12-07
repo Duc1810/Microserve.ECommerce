@@ -31,9 +31,11 @@ public class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Res
 
             await _unitOfWork.GetRepository<OrderEntity>().AddAsync(order);
 
-            await _unitOfWork.SaveAsync();
-
+            // Must happen BEFORE SaveAsync: the EF outbox only captures
+            // Publish() calls made during the SaveChanges that follows.
             await PublishOrderCreatedAsync(order, request.Order, cancellationToken);
+
+            await _unitOfWork.SaveAsync();
 
             return Result<CreateOrderResult>.ResponseSuccess(new CreateOrderResult(order.Id), Messages.OrderCreatedSuccessfully);
         }

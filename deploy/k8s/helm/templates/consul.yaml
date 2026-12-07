@@ -1,0 +1,39 @@
+{{- if .Values.infra.consul.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: consul
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: consul
+  template:
+    metadata:
+      labels:
+        app: consul
+    spec:
+      containers:
+      - name: consul
+        image: hashicorp/consul
+        args:
+          - agent
+          - "-server"
+          - "-bootstrap-expect=1"
+          - "-ui"
+          - "-client=0.0.0.0"
+          - "-node=consul"
+        ports:
+        - containerPort: 8500
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: consul
+spec:
+  ports:
+  - port: 8500
+    targetPort: 8500
+  selector:
+    app: consul
+{{- end }}

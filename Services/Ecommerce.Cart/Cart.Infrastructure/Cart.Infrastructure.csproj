@@ -26,6 +26,7 @@
 
 	<ItemGroup>
 		<Protobuf Include="Grpc/Protos/product.proto" GrpcServices="Client" />
+		<Protobuf Include="Grpc/Protos/cart.proto" GrpcServices="Server" />
 	</ItemGroup>
 
 </Project>

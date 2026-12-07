@@ -11,12 +11,12 @@ namespace PaymentService.Services;
 
 public class TransactionService : ITransactionService
 {
-    private readonly UnitOfWork _unitOfWork;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IPublishEndpoint _publishEndpoint;
     private readonly ILogger<TransactionService> _logger;
 
     public TransactionService(
-        UnitOfWork unitOfWork,
+        IUnitOfWork unitOfWork,
         IPublishEndpoint publishEndpoint,
         ILogger<TransactionService> logger)
     {
@@ -91,7 +91,7 @@ public class TransactionService : ITransactionService
                     TransactionId = newTransaction.Id.ToString(),
                     PaymentUrl = string.Empty,
                     Amount = amount,
-                    Items = new List<Order.Application.Dtos.OrderItemDto>()
+                    Items = new List<OrderItemDto>()
                 });
 
                 // 6. Update transaction status to completed
@@ -133,7 +133,7 @@ public class TransactionService : ITransactionService
     public async Task<IEnumerable<Transaction>> GetTransactionsByOrderIdAsync(Guid orderId)
     {
         var transactionRepo = _unitOfWork.GetRepository<Transaction>();
-        return await transactionRepo.GetAllAsync(t => t.OrderId == orderId);
+        return await transactionRepo.GetAllByPropertyAsync(t => t.OrderId == orderId);
     }
 
     public string GenerateIdempotentKey(Guid orderId, string reference)

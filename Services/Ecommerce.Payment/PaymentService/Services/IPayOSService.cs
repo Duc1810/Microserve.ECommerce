@@ -1,5 +1,4 @@
 ﻿using BuildingBlocks.Results;
-using Net.payOS.Types;
 using PayOS.Models.Webhooks;
 
 namespace PaymentService.Service;

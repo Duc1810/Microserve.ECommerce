@@ -34,7 +34,7 @@ namespace Production.Infrastructure.Messagings.Consumers
                 var dbTransaction = _unitOfRepository.GetCurrentdTransaction();
                 foreach (var item in context.Message.Items)
                 {
-                    var product = await _unitOfRepository.GetRepository<Production.Domain.Entities.Product>().FindAsync(item.ProductId);
+                    var product = await _unitOfRepository.GetRepository<Production.Domain.Entities.Product>().FindAsync(Guid.Parse(item.ProductId));
                     if (product != null)
                     {
                         // Restore the stock quantity

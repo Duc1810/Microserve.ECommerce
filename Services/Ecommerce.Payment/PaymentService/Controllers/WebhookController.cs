@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
-using PaymentService.Services;
+using PaymentService.Service;
 using PayOS.Models.Webhooks;
 
 namespace PaymentService.Controllers;
@@ -41,11 +41,11 @@ public class WebhookController : ControllerBase
             else
             {
                 _logger.LogWarning("Failed to process PayOS webhook: {Error}", result.Message);
-                return StatusCode((int)result.StatusCode, new 
-                { 
-                    success = false, 
-                    error = result.Code, 
-                    message = result.Message 
+                return StatusCode((int)(result.Error?.StatusCode ?? System.Net.HttpStatusCode.InternalServerError), new
+                {
+                    success = false,
+                    error = result.Error?.Code,
+                    message = result.Message
                 });
             }
         }

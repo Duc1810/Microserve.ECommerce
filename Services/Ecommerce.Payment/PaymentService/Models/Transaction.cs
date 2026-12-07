@@ -32,6 +32,8 @@ namespace PaymentService.Models
 
         // Thời gian xử lý
         public DateTime? ProcessedAt { get; set; }
+
+        public DateTime? UpdatedAt { get; set; }
     }
 
     public enum TransactionStatus

@@ -128,4 +128,47 @@ spec:
     - port: 5432
       targetPort: 5432
 
+# =========================
+# Payment DB
+# =========================
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paymentdb
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: paymentdb
+  template:
+    metadata:
+      labels:
+        app: paymentdb
+    spec:
+      containers:
+        - name: paymentdb
+          image: postgres:15
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: "{{ $.Values.global.pgUser }}"
+            - name: POSTGRES_PASSWORD
+              value: "{{ $.Values.global.pgPassword }}"
+            - name: POSTGRES_DB
+              value: "{{ $.Values.infra.postgres.paymentDb }}"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paymentdb
+spec:
+  selector:
+    app: paymentdb
+  ports:
+    - port: 5432
+      targetPort: 5432
+
 {{- end }}

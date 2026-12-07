@@ -1,5 +1,6 @@
 ﻿using BuildingBlocks.Commands;
 using MassTransit;
+using PaymentService.Service;
 using PaymentService.Services;
 
 namespace PaymentService.Consumers
@@ -7,9 +8,9 @@ namespace PaymentService.Consumers
     public class ProcessPaymentConsumer : IConsumer<IProcessPaymentCommand>
     {
         private readonly ILogger<ProcessPaymentConsumer> _logger;
-        private PayOSService _payOSService;
+        private readonly IPayOSService _payOSService;
 
-        public ProcessPaymentConsumer(ILogger<ProcessPaymentConsumer> logger, PayOSService payOSService)
+        public ProcessPaymentConsumer(ILogger<ProcessPaymentConsumer> logger, IPayOSService payOSService)
         {
             _logger = logger;
             _payOSService = payOSService;
@@ -51,8 +52,7 @@ namespace PaymentService.Consumers
                 await context.Publish<IPaymentFailedEvent>(new
                 {
                     OrderId = message.OrderId,
-                    ErrorMessage = ex.Message,
-                    FailureTimestamp = DateTime.UtcNow
+                    Reason = ex.Message
                 });
             }
         }

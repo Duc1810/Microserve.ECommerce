@@ -1,4 +1,4 @@
-﻿version: "3.8"
+version: "3.8"
 
 services:
   messagebroker:
@@ -8,14 +8,20 @@ services:
   basketdb:
     image: postgres:15
 
-  ollama:
-    image: ollama/ollama:latest
-
   orderdb:
     image: postgres:15
 
   authdb:
     image: postgres:15
+
+  paymentdb:
+    image: postgres:15
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
 
   redis:
     image: redis:7-alpine
@@ -85,12 +91,21 @@ services:
     build:
       context: .
       dockerfile: Services/Ecommerce.Notification/Notification.API/Dockerfile
-    image: notification.api    
+    image: notification.api
+
+  paymentAPI:
+    build:
+      context: .
+      dockerfile: Services/Ecommerce.Payment/PaymentService/Dockerfile
+    image: payment.api
 
 volumes:
+  kafka_data:
+  zookeeper_data:
+  zookeeper_log:
   postgres_basket:
   postgres_order:
   postgres_auth:
+  postgres_payment:
   redis_data:
   es_data:
-  ollama_data:

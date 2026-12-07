@@ -7,7 +7,7 @@ using BuildingBlocks.Repository;
 using Microsoft.Extensions.Logging;
 namespace Production.Application.Features.Consumers.OrderCosumer;
 
-public class ReserveStockConsumer : IConsumer<CreatedEvent>
+public class ReserveStockConsumer : IConsumer<IReserveStockCommand>
 {
     private readonly IUnitOfWork _unitOfRepository;
     private readonly IVersionStore _redisVersionService;
@@ -19,7 +19,7 @@ public class ReserveStockConsumer : IConsumer<CreatedEvent>
         _logger = logger;
     }
 
-    public async Task Consume(ConsumeContext<CreatedEvent> context)
+    public async Task Consume(ConsumeContext<IReserveStockCommand> context)
     {
         var createdOrderEvent = context.Message;
         var sortedItems = createdOrderEvent.Items.OrderBy(i => i.ProductId).ToList();
@@ -32,16 +32,16 @@ public class ReserveStockConsumer : IConsumer<CreatedEvent>
             var dbTransaction = _unitOfRepository.GetCurrentdTransaction();
 
             const string updateSql = @"
-            UPDATE Products 
-            SET Quantity = Quantity - @Qty 
-            WHERE Id = @Id AND (Quantity - @Qty >= 0)";
+            UPDATE ""Products""
+            SET quantity = quantity - @Qty
+            WHERE id = @Id AND (quantity - @Qty >= 0)";
 
             foreach (var item in sortedItems)
             {
                 var affectedRows = await connection.ExecuteAsync(updateSql, new
                 {
                     Qty = item.Quantity,
-                    Id = item.ProductId
+                    Id = Guid.Parse(item.ProductId)
                 }, (System.Data.IDbTransaction?)dbTransaction);
 
                 if (affectedRows == 0)
@@ -58,6 +58,11 @@ public class ReserveStockConsumer : IConsumer<CreatedEvent>
 
             await _unitOfRepository.CommitTransactionAsync();
             _logger.LogInformation("Stock reserved for Order {OrderId}", context.Message.OrderId);
+
+            await context.Publish<IStockReservedEvent>(new
+            {
+                OrderId = context.Message.OrderId
+            });
         }
         catch (Exception ex)
         {

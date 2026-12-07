@@ -1,5 +1,6 @@
 ﻿using BuildingBlocks.Messaging.MassTransit;
 using BuildingBlocks.Repository;
+using Grpc.Net.Client;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -11,6 +12,7 @@ using Order.Infrastructure.Data;
 using Order.Infrastructure.Data.Interceptors;
 using Order.Infrastructure.Service.Clients;
 using System.Reflection;
+using Proto = Order.GrpcContracts;
 namespace Order.Infrastructure
 {
     public static class DependencyInjection
@@ -31,8 +33,12 @@ namespace Order.Infrastructure
                 options.UseNpgsql(connectionString);
             });
 
-            //service cart client
-            services.AddScoped<ICartServiceClient, CartServiceClient>();
+            //service cart client (gRPC over HTTP/2)
+            services.AddGrpcClient<Proto.CartService.CartServiceClient>((sp, options) =>
+            {
+                options.Address = new Uri(configuration["CartGrpcUrl"]!);
+            });
+            services.AddScoped<ICartServiceClient, CartGrpcClient>();
 
             services.AddScoped<IApplicationDbContext, ApplicationDbContext>();
 

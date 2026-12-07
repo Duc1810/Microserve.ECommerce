@@ -9,7 +9,10 @@ spec:
   selector:
     app: {{ $name }}
   ports:
-    - protocol: TCP
-      port: {{ $svc.port }}
-      targetPort: {{ $svc.port }}
+    {{- range $svc.ports }}
+    - name: {{ .name }}
+      protocol: TCP
+      port: {{ .port }}
+      targetPort: {{ .port }}
+    {{- end }}
 {{- end }}

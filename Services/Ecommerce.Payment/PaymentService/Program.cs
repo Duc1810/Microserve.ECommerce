@@ -3,7 +3,9 @@ using BuildingBlocks.Repository;
 using Consul;
 using Microsoft.EntityFrameworkCore;
 using PaymentService.Data;
+using PaymentService.Service;
 using PaymentService.Services;
+using PaymentService.Consumers;
 using MassTransit;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -32,6 +34,8 @@ builder.Services.Configure<PayOSConfig>(builder.Configuration.GetSection("PayOS"
 // MassTransit Configuration
 builder.Services.AddMassTransit(x =>
 {
+    x.AddConsumer<ProcessPaymentConsumer>();
+
     x.UsingRabbitMq((context, cfg) =>
     {
         cfg.Host(builder.Configuration.GetConnectionString("RabbitMQ"));
@@ -48,6 +52,12 @@ builder.Services.AddMassTransit(x =>
 });
 
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+    dbContext.Database.EnsureCreated();
+}
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

@@ -15,7 +15,13 @@ spec:
     spec:
       containers:
       - name: master
-        image: redis:alpine
+        image: redis:7-alpine
+        command:
+          - redis-server
+          - "--requirepass"
+          - "{{ $.Values.global.redisPassword }}"
+          - "--appendonly"
+          - "yes"
         ports:
         - containerPort: 6379
 ---

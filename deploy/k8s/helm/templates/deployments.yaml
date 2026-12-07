@@ -21,7 +21,10 @@ spec:
           image: "{{ $svc.image }}:{{ $.Values.image.tag }}"
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           ports:
-            - containerPort: {{ $svc.port }}
+            {{- range $svc.ports }}
+            - name: {{ .name }}
+              containerPort: {{ .port }}
+            {{- end }}
           env:
             {{- range $key, $val := $svc.env }}
             - name: {{ $key }}
@@ -29,5 +32,5 @@ spec:
             {{- end }}
             # Common Env Vars
             - name: ASPNETCORE_ENVIRONMENT
-              value: "Production"
+              value: {{ $.Values.global.environment | quote }}
 {{- end }}

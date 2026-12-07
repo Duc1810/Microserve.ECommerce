@@ -53,10 +53,13 @@ namespace Order.Application.Features.Commands.CheckoutOrder
 
                 // Persist to Database
                 await _unitOfWork.GetRepository<OrderEntity>().AddAsync(order);
-                await _unitOfWork.SaveAsync();
 
-                // Publish Event to Trigger SAGA (Stock & Payment)
+                // Publish Event to Trigger SAGA (Stock & Payment).
+                // Must happen BEFORE SaveAsync: the EF outbox only captures
+                // Publish() calls made during the SaveChanges that follows.
                 await PublishCheckoutEvent(order, request.ShippingAddress, cancellationToken);
+
+                await _unitOfWork.SaveAsync();
 
                 // Return OrderId (Saga will eventually provide the Payment URL)
                 return Result<CheckoutResponse>.ResponseSuccess(new CheckoutResponse(order.Id, string.Empty));

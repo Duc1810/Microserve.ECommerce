@@ -45,9 +45,9 @@ namespace BuildingBlocks.Repository
             }
         }
 
-        public IDbConnection? GetCurrentdTransaction()
+        public IDbTransaction? GetCurrentdTransaction()
         {
-            return (IDbConnection?)(_currentTransaction?.GetDbTransaction());
+            return _currentTransaction?.GetDbTransaction();
         }
 
         public IDbConnection GetDbConnection()

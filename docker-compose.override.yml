@@ -1,6 +1,30 @@
-version: "3.8"
+﻿version: "3.8"
 
 services:
+  kafka:
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    ports:
+      - "127.0.0.1:29092:29092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    depends_on:
+      - zookeeper
+
+  zookeeper:
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+
   messagebroker:
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-guest}
@@ -9,15 +33,6 @@ services:
       - "5672:5672"
       - "15672:15672"
     restart: always
-
-  ollama:
-      environment:
-        OLAMA_MODEL_PATH: /models/olama-model.bin
-      volumes:
-          - ./olama-model.bin:/models/olama-model.bin:ro
-      ports:
-          - "11434:11434"
-      restart: always
 
   prometheus:
     volumes:
@@ -67,7 +82,7 @@ services:
       POSTGRES_PASSWORD: ${PG_PASSWORD:-postgres}
       POSTGRES_DB: ${BASKET_DB:-BasketDb}
     ports:
-       - "5433:5432"
+      - "55433:5432"
     volumes:
       - postgres_basket:/var/lib/postgresql/data
     healthcheck:
@@ -106,6 +121,23 @@ services:
       - postgres_auth:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-postgres} -d ${AUTH_DB:-AuthDb}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: always
+
+
+  paymentdb:
+    environment:
+      POSTGRES_USER: ${PG_USER:-postgres}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-postgres}
+      POSTGRES_DB: ${PAYMENT_DB:-PaymentDb}
+    ports:
+      - "5436:5432"
+    volumes:
+      - postgres_payment:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-postgres} -d ${PAYMENT_DB:-PaymentDb}"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -202,8 +234,6 @@ services:
 
 
   productAPI:
-    volumes:
-      - ./Services/Ecommerce.Production/models:/app/models:ro
     container_name: productAPI
     hostname: productAPI
     environment:
@@ -223,12 +253,19 @@ services:
       Elasticsearch__Uri: http://elasticsearch:9200
       Embedding__ModelPath: /app/models/bge-m3/model_int8.onnx
       Embedding__TokenizerPath: /app/models/bge-m3/sentencepiece.bpe.model
+      # off by default: SEARCH_RERANK=true docker compose up -d productAPI
+      Search__Rerank__Enabled: ${SEARCH_RERANK:-false}
+      Search__Rerank__ModelPath: /app/models/bge-reranker-v2-m3/model_int8.onnx
+      Search__Rerank__TokenizerPath: /app/models/bge-m3/sentencepiece.bpe.model
       Consul__Address: http://consul:8500
       Redis__Host: redis
       Redis__Port: "6379"
       Redis__Password: ${REDIS_PASSWORD:-redispass123}
       Redis__IsSSL: "false"
       Redis__Prefix: "ecommerce:dev:"
+    # bge-m3 files from Services/Ecommerce.Production/scripts/download-model.ps1, read-only
+    volumes:
+      - ./Services/Ecommerce.Production/models:/app/models:ro
     ports:
       - "5246:7001"
       - "5247:8080"
@@ -286,12 +323,16 @@ services:
       MessageBroker__Host: amqp://messagebroker:5672
       MessageBroker__UserName: ${RABBITMQ_DEFAULT_USER:-guest}
       MessageBroker__Password: ${RABBITMQ_DEFAULT_PASS:-guest}
+      PaymentServiceUrl: http://paymentAPI:8080
+      CartGrpcUrl: http://cartAPI:5028
     # ports:
     #   - "5267:8080"
     depends_on:
       orderdb:
         condition: service_healthy
       messagebroker:
+        condition: service_started
+      paymentAPI:
         condition: service_started
     restart: always
 
@@ -343,6 +384,27 @@ services:
 
 
 
+  paymentAPI:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: >
+        Host=paymentdb;Port=5432;Database=${PAYMENT_DB:-PaymentDb};
+        Username=${PG_USER:-postgres};Password=${PG_PASSWORD:-postgres};Pooling=true
+      ConnectionStrings__RabbitMQ: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@messagebroker:5672
+      PayOS__ClientId: ${PAYOS_CLIENT_ID:-}
+      PayOS__ApiKey: ${PAYOS_API_KEY:-}
+      PayOS__ChecksumKey: ${PAYOS_CHECKSUM_KEY:-}
+    # ports:
+    #   - "5261:8080"
+    depends_on:
+      paymentdb:
+        condition: service_healthy
+      messagebroker:
+        condition: service_started
+    restart: always
+
+
   apigateway:
     container_name: apigateway
     build:
@@ -352,7 +414,7 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ASPNETCORE_ENVIRONMENT: Development
     ports:
-      - "5255:8080"   
+      - "5255:8080"
     depends_on:
       consul:          { condition: service_started }
       authAPI:         { condition: service_started }
@@ -361,5 +423,6 @@ services:
       orderAPI:        { condition: service_started }
       notificationAPI: { condition: service_started }
       emailAPI:        { condition: service_started }
+      paymentAPI:      { condition: service_started }
     restart: always
 

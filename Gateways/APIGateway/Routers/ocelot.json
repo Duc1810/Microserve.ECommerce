@@ -7,8 +7,8 @@
       "DownstreamScheme": "http",
       "DownstreamHostAndPorts": [
         {
-          "Host": "${AUTH_API_HOST}",
-          "Port": "${AUTH_API_PORT}"
+          "Host": "authAPI",
+          "Port": 8080
         }
       ],
       "DownstreamPathTemplate": "/api/v1/Auth/{everything}",
@@ -30,8 +30,8 @@
       "DownstreamScheme": "http",
       "DownstreamHostAndPorts": [
         {
-          "Host": "${PRODUCT_API_HOST}",
-          "Port": "${PRODUCT_API_PORT}"
+          "Host": "productAPI",
+          "Port": 8080
         }
       ],
       "DownstreamPathTemplate": "/api/v1/Product/{everything}"
@@ -43,8 +43,8 @@
       "DownstreamScheme": "http",
       "DownstreamHostAndPorts": [
         {
-          "Host": "${CART_API_HOST}",
-          "Port": "${CART_API_PORT}"
+          "Host": "cartAPI",
+          "Port": 5027
         }
       ],
       "DownstreamPathTemplate": "/api/v1/Cart/{everything}",
@@ -66,8 +66,8 @@
       "DownstreamScheme": "http",
       "DownstreamHostAndPorts": [
         {
-          "Host": "${ORDER_API_HOST}",
-          "Port": "${ORDER_API_PORT}"
+          "Host": "orderAPI",
+          "Port": 8080
         }
       ],
       "DownstreamPathTemplate": "/api/v1/Order/{everything}",
@@ -89,8 +89,8 @@
       "DownstreamScheme": "http",
       "DownstreamHostAndPorts": [
         {
-          "Host": "${EMAIL_API_HOST}",
-          "Port": "${EMAIL_API_PORT}"
+          "Host": "emailAPI",
+          "Port": 8080
         }
       ],
       "DownstreamPathTemplate": "/api/v1/Email/{everything}",
@@ -112,8 +112,8 @@
       "DownstreamScheme": "http",
       "DownstreamHostAndPorts": [
         {
-          "Host": "${NOTIFICATION_API_HOST}",
-          "Port": "${NOTIFICATION_API_PORT}"
+          "Host": "notificationAPI",
+          "Port": 8080
         }
       ],
       "DownstreamPathTemplate": "/api/v1/Notification/{everything}",

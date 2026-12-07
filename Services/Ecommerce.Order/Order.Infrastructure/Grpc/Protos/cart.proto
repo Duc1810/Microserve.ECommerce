@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+option csharp_namespace = "Order.GrpcContracts";
+
+package cart;
+
+service CartService {
+	rpc GetCart (GetCartRequest) returns (GetCartResponse);
+}
+
+message GetCartRequest {
+}
+
+message GetCartResponse {
+	string userName = 1;
+	repeated CartItem items = 2;
+	double totalPrice = 3;
+}
+
+message CartItem {
+	string productId = 1;
+	string productName = 2;
+	string color = 3;
+	double price = 4;
+	int32 quantity = 5;
+}

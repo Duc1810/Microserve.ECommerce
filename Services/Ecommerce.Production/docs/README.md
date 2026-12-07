@@ -1,6 +1,7 @@
 # Product service
 
 - [Product search architecture and test results](product-search-architecture-and-test-results.md)
+- [Search implementation guide](search-design.md)
 - [Catalog data model](product-catalog-plan.md)
 
 ## Verify search locally

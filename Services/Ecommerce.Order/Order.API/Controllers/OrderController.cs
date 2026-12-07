@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Order.Application.Dtos;
 using Order.Application.Features.Commands.CreateOrder;
+using Order.Application.Features.Commands.CheckoutOrder;
 using Order.Application.UserCases.GetOrder;
 
 
@@ -27,6 +28,13 @@ namespace Order.API.Controllers
         public async Task<IActionResult> CreateOrder([FromBody] OrderDto request)
         {
             var result = await _mediator.Send(new CreateOrderCommand(request));
+            return result.ToActionResult();
+        }
+
+        [HttpPost("checkout")]
+        public async Task<IActionResult> Checkout([FromBody] CheckoutCommand request)
+        {
+            var result = await _mediator.Send(request);
             return result.ToActionResult();
         }
 

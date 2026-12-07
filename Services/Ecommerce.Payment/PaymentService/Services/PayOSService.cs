@@ -3,7 +3,6 @@ using BuildingBlocks.Repository;
 using BuildingBlocks.Results;
 using MassTransit;
 using Microsoft.Extensions.Options;
-using Net.payOS.Types;
 using PaymentService.Service;
 using PayOS;
 using PayOS.Models.V2.PaymentRequests;
@@ -97,24 +96,23 @@ public class PayOSService : IPayOSService
             if (result.IsSuccess)
             {
                 _logger.LogInformation("Successfully processed webhook for OrderId {OrderId}, TransactionId {TransactionId}",
-                    orderId, result.Data?.Id);
+                    orderId, result.Value?.Id);
                 return Result<bool>.ResponseSuccess(true, "Webhook processed successfully");
             }
             else
             {
                 _logger.LogWarning("Failed to process webhook for OrderId {OrderId}: {Error}",
                     orderId, result.Message);
-                return Result<bool>.ResponseError(result.Code, result.Message, result.StatusCode);
+                return Result<bool>.ResponseError(result.Error?.Code, result.Message, result.Error?.StatusCode ?? HttpStatusCode.InternalServerError);
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error processing webhook for OrderCode {OrderCode}",
-                webhookData?.OrderCode ?? "Unknown");
+                webhookData?.OrderCode.ToString() ?? "Unknown");
             return Result<bool>.ResponseError("WEBHOOK_ERROR", ex.Message, HttpStatusCode.InternalServerError);
         }
     }
-}
 }
 
 public class PayOSConfig
