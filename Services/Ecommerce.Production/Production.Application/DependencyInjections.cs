@@ -32,6 +32,10 @@ namespace Production.Application
 
             services.AddValidatorsFromAssembly(assembly);
 
+            // query understanding: one vocabulary snapshot for the whole app, refreshed by the search sync
+            services.AddSingleton<Production.Application.Search.CatalogVocabularyProvider>();
+            services.AddSingleton<Production.Application.Search.IQueryAnalyzer, Production.Application.Search.QueryAnalyzer>();
+
             return services;
         }
     }

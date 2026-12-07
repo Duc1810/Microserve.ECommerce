@@ -46,10 +46,22 @@ public class SearchController : ControllerBase
     [ProducesResponseType(typeof(Application.Features.Queries.GetSearchProduct.SearchResponseDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> HyridSearch(
         [FromQuery] string keyword,
+        [FromQuery] string? category = null,
+        [FromQuery] decimal? minPrice = null,
+        [FromQuery] decimal? maxPrice = null,
+        [FromQuery] bool? inStock = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] decimal? minAlcohol = null,
+        [FromQuery] decimal? maxAlcohol = null,
+        [FromQuery] string? region = null,
+        [FromQuery] string? grape = null,
+        [FromQuery] string lang = "vi",
         CancellationToken cancellationToken = default)
     {
 
-        var query = new HyridSearchProductsQuery(keyword);
+        var query = new HyridSearchProductsQuery(keyword, category, minPrice, maxPrice, inStock, page, pageSize,
+            minAlcohol, maxAlcohol, region, grape, lang);
         var result = await _sender.Send(query, cancellationToken);
         return result.ToActionResult();
     }
@@ -59,23 +71,13 @@ public class SearchController : ControllerBase
     /// </summary>
     [HttpGet("suggestions")]
     [ProducesResponseType(typeof(List<string>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<string>>> GetSuggestions(
+    public async Task<IActionResult> GetSuggestions(
         [FromQuery] string prefix,
         [FromQuery] int limit = 10,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var query = new GetSuggestionsQuery(prefix, limit);
-            var suggestions = await _sender.Send(query, cancellationToken);
-
-            return Ok(suggestions);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error getting suggestions");
-            return StatusCode(500, new { error = "An error occurred getting suggestions" });
-        }
+        var result = await _sender.Send(new GetSuggestionsQuery(prefix, limit), cancellationToken);
+        return result.ToActionResult();
     }
 
     /// <summary>

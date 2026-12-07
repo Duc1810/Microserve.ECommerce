@@ -131,3 +131,4 @@ bld/
 # ===========================
 appsettings.Development.json
 appsettings.Local.json
+Services/Ecommerce.Production/models/

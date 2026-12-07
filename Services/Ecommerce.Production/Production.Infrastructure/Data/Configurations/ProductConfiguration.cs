@@ -30,6 +30,15 @@ namespace Production.Infrastructure.Data.Configurations
             builder.Property(p => p.Price)
                 .HasColumnType("decimal(18,2)");
 
+            builder.Property(p => p.Slug).HasMaxLength(255);
+            // old products have no slug, so uniqueness only applies to rows that have one (column names are snake_case)
+            builder.HasIndex(p => p.Slug).IsUnique().HasFilter("slug IS NOT NULL");
+            builder.Property(p => p.NameVi).HasMaxLength(255);
+            builder.Property(p => p.NameEn).HasMaxLength(255);
+            builder.HasOne(p => p.Brand).WithMany(b => b.Products)
+                .HasForeignKey(p => p.BrandId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             builder.Property(p => p.Quantity)
                 .HasColumnType("integer");
 

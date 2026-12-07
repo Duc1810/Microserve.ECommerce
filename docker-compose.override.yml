@@ -1,4 +1,4 @@
-﻿version: "3.8"
+version: "3.8"
 
 services:
   messagebroker:
@@ -202,6 +202,8 @@ services:
 
 
   productAPI:
+    volumes:
+      - ./Services/Ecommerce.Production/models:/app/models:ro
     container_name: productAPI
     hostname: productAPI
     environment:
@@ -219,9 +221,8 @@ services:
       MessageBroker__UserName: ${RABBITMQ_DEFAULT_USER:-guest}
       MessageBroker__Password: ${RABBITMQ_DEFAULT_PASS:-guest}
       Elasticsearch__Uri: http://elasticsearch:9200
-      Ollama__BaseUrl: http://ollama:11434
-      Ollama__Model: nomic-embed-text
-      Ollama__TimeoutSeconds: "30"
+      Embedding__ModelPath: /app/models/bge-m3/model_int8.onnx
+      Embedding__TokenizerPath: /app/models/bge-m3/sentencepiece.bpe.model
       Consul__Address: http://consul:8500
       Redis__Host: redis
       Redis__Port: "6379"
