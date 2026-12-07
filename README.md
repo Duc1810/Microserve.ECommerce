@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 # 🚀 E-commerce Microservices Platform
 
@@ -16,6 +16,33 @@
 </div>
 
 ---
+
+## Running the current checkout
+
+Run Compose from the repository root. Some examples further down use earlier service names and paths. Use the following identifiers for this checkout. Run `docker compose config --services` to list all configured services.
+
+| Component | Command |
+| --- | --- |
+| Product catalog | `docker compose logs -f productAPI` |
+| Authentication (.NET) | `docker compose logs -f authAPI` |
+| Cart, order, and payment (.NET) | `docker compose logs -f cartAPI orderAPI paymentAPI` |
+| RabbitMQ | `docker compose ps messagebroker` |
+| Kafka | `docker compose ps kafka zookeeper` |
+
+### Running the Go User Service locally
+
+The Go User Service runs separately from the root Compose stack. Set `DATABASE_DSN` to a development PostgreSQL connection string and `JWT_SECRET` to the signing secret in the shell where you start the service. Startup runs GORM migrations for the user model.
+
+From the repository root:
+
+```sh
+cd Services/Ecommerce.User
+go run ./cmd/server
+```
+
+Check `GET http://localhost:8090/health`. The service also exposes `POST /register`, `POST /login`, and authenticated `GET /me`.
+
+RabbitMQ and Kafka are both declared in Compose. The Go service probes Kafka metadata at startup using `KAFKA_BROKERS`, which defaults to the host listener `localhost:29092`. See [Kafka to RabbitMQ migration status](#kafka-to-rabbitmq-migration-status) for the .NET transport and remaining Go work.
 
 ## 🎯 Project Overview
 
