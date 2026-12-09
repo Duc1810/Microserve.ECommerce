@@ -18,6 +18,7 @@ COPY ["BuildingBlocks/BuildingBlocks/BuildingBlocks.csproj", "BuildingBlocks/Bui
 COPY ["Services/Ecommerce.Order/Order.Infrastructure/Order.Infrastructure.csproj", "Services/Ecommerce.Order/Order.Infrastructure/"]
 COPY ["Services/Ecommerce.Order/Order.Application/Order.Application.csproj", "Services/Ecommerce.Order/Order.Application/"]
 COPY ["Services/Ecommerce.Order/Order.Domain/Order.Domain.csproj", "Services/Ecommerce.Order/Order.Domain/"]
+COPY ["Services/Ecommerce.Notification/Notification.Contracts/Notification.Contracts.csproj", "Services/Ecommerce.Notification/Notification.Contracts/"]
 RUN dotnet restore "./Services/Ecommerce.Order/Order.API/Order.API.csproj"
 COPY . .
 WORKDIR "/src/Services/Ecommerce.Order/Order.API"

@@ -84,29 +84,6 @@
     },
     {
       "SwaggerKey": "ecommerce-notification",
-      "UpstreamPathTemplate": "/gateway/email/{everything}",
-      "UpstreamHttpMethod": [ "GET", "POST", "PUT", "DELETE", "OPTIONS" ],
-      "DownstreamScheme": "http",
-      "DownstreamHostAndPorts": [
-        {
-          "Host": "notificationAPI",
-          "Port": 8080
-        }
-      ],
-      "DownstreamPathTemplate": "/api/v1/Email/{everything}",
-      "QoSOptions": {
-        "ExceptionsAllowedBeforeBreaking": 4,
-        "DurationOfBreak": 10,
-        "TimeoutValue": 5000
-      },
-      "RateLimitOptions": {
-        "EnableRateLimiting": true,
-        "Period": "10s",
-        "Limit": 2
-      }
-    },
-    {
-      "SwaggerKey": "ecommerce-notification",
       "UpstreamPathTemplate": "/gateway/notification/{everything}",
       "UpstreamHttpMethod": [ "GET", "POST", "PUT", "DELETE", "OPTIONS" ],
       "DownstreamScheme": "http",

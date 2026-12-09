@@ -1,4 +1,4 @@
-﻿//using Authentication.API;
+//using Authentication.API;
 //using Authentication.API.Configuaration;
 //using BuildingBlocks.Identity;
 //using BuildingBlocks.Logging;
@@ -147,6 +147,11 @@ SerilogConfig.Configure(builder, "AuthService");
 var app = builder.Build();
 
 // Seed
+await using (var startupScope = app.Services.CreateAsyncScope())
+{
+    var authDb = startupScope.ServiceProvider.GetRequiredService<Authentication.Infrastructure.Data.ApplicationDbContext>();
+    await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.MigrateAsync(authDb.Database);
+}
 await DbInitializer.SeedAsync(app);
 
 // Pipeline

@@ -1,4 +1,4 @@
-﻿version: "3.8"
+version: "3.8"
 
 services:
   kafka:
@@ -344,8 +344,12 @@ services:
 
 
   notificationAPI:
-    environment:
-      MessageBroker__RoutingKeys__UserCreated: user.created
+    environment: &notification_env
+      Roles: api
+      Delivery__Redis: "redis:6379,password=${REDIS_PASSWORD:-redispass123},abortConnect=false"
+      Delivery__Sms__Endpoint: "${NOTIFICATION_SMS_ENDPOINT:-}"
+      Delivery__Sms__Token: "${NOTIFICATION_SMS_TOKEN:-}"
+      Delivery__Firebase__ProjectId: "${NOTIFICATION_FIREBASE_PROJECT_ID:-}"
       EmailSetting__Email: "${SMTP_EMAIL:-}"
       EmailSetting__Password: "${SMTP_PASSWORD:-}"
       EmailSetting__Host: "${SMTP_HOST:-}"
@@ -365,13 +369,26 @@ services:
     # ports:
     #   - "5151:8080"
     depends_on:
+      redis:
+        condition: service_healthy
       basketdb:
         condition: service_healthy
       messagebroker:
         condition: service_started
     restart: always
 
-
+  notificationWorker:
+    image: notification.api
+    environment:
+      <<: *notification_env
+      Roles: worker
+      Worker__Channels: "${NOTIFICATION_WORKER_CHANNELS:-Email,Sms,AndroidPush}"
+    depends_on:
+      notificationAPI:
+        condition: service_started
+      messagebroker:
+        condition: service_started
+    restart: always
 
   paymentAPI:
     environment:
@@ -415,4 +432,3 @@ services:
       notificationAPI: { condition: service_started }
       paymentAPI:      { condition: service_started }
     restart: always
-

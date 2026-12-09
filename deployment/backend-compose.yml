@@ -360,8 +360,12 @@ services:
       context: ..
       dockerfile: Services/Ecommerce.Notification/Notification.API/Dockerfile
     image: notification.api
-    environment:
-      MessageBroker__RoutingKeys__UserCreated: user.created
+    environment: &notification_env
+      Roles: api
+      Delivery__Redis: "redis:6379,password=${REDIS_PASSWORD:-redispass123},abortConnect=false"
+      Delivery__Sms__Endpoint: "${NOTIFICATION_SMS_ENDPOINT:-}"
+      Delivery__Sms__Token: "${NOTIFICATION_SMS_TOKEN:-}"
+      Delivery__Firebase__ProjectId: "${NOTIFICATION_FIREBASE_PROJECT_ID:-}"
       EmailSetting__Email: "${SMTP_EMAIL:-}"
       EmailSetting__Password: "${SMTP_PASSWORD:-}"
       EmailSetting__Host: "${SMTP_HOST:-}"
@@ -381,6 +385,8 @@ services:
     ports:
       - "5005:8080"  # Expose to host for API Gateway access
     depends_on:
+      redis:
+        condition: service_healthy
       basketdb:
         condition: service_healthy
       messagebroker:
@@ -389,7 +395,24 @@ services:
     networks:
       - backend-network
 
+  notificationWorker:
+    image: notification.api
+    environment:
+      <<: *notification_env
+      Roles: worker
+      Worker__Channels: "${NOTIFICATION_WORKER_CHANNELS:-Email,Sms,AndroidPush}"
+    depends_on:
+      notificationAPI:
+        condition: service_started
+      messagebroker:
+        condition: service_started
+    restart: always
+    networks:
+      - backend-network
+
 volumes:
+
+
   postgres_basket:
   postgres_order:
   postgres_auth:

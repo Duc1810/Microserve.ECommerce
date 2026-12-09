@@ -1,4 +1,4 @@
-﻿name: microservice-ecommerce
+name: microservice-ecommerce
 
 
 
@@ -198,8 +198,11 @@ services:
     bindings:
       - port: 5151
     env:
-      - name: MessageBroker__RoutingKeys__UserCreated
-        value: user.created
+      # Run both roles in the local project. Compose starts a separate worker process.
+      - name: Roles
+        value: "api,worker"
+      - name: Worker__Channels
+        value: "Email,Sms,AndroidPush"
       - name: ASPNETCORE_ENVIRONMENT
         value: Development
 

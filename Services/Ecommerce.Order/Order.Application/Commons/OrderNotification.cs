@@ -1,25 +1,27 @@
+using System.Text.Json;
+using MassTransit;
+using Notification.Contracts;
+
 namespace Order.Application.Commons;
 
 internal static class OrderNotification
 {
-    public static CreatedEvent From(OrderEntity order)
+    public static async Task StageAsync(ISendEndpointProvider outbox, OrderEntity order, CancellationToken cancellationToken)
     {
-        return new CreatedEvent
-        {
-            UserId = order.CustomerId,
-            Title = Messages.OrderCreatedTitle,
-            Message = Messages.FormatOrderCreatedMessage(order.Id, order.OrderName, order.OrderItems.Count, order.TotalPrice),
-            Href = $"https://localhost:7180/Orders/{order.Id}",
-            Email = order.ShippingAddress.EmailAddress ?? string.Empty,
-            FullName = order.ShippingAddress.UserName,
-            OrderId = order.Id,
-            Price = order.TotalPrice,
-            TotalItem = order.OrderItems.Count,
-            Items = order.OrderItems.Select(oi => new CreatedEventItem
+        const string typeKey = "order.created";
+        // Stable order-based identifiers let Notification detect redelivery of the same business event.
+        var request = new NotificationRequested(order.Id, typeKey, order.CustomerId,
+            $"order:{order.Id:D}:created", System.Diagnostics.Activity.Current?.TraceId.ToString(),
+            DateTimeOffset.UtcNow, new Dictionary<string, JsonElement>
             {
-                ProductId = oi.ProductId,
-                Quantity = oi.Quantity
-            }).ToList()
-        };
+                ["orderNumber"] = JsonSerializer.SerializeToElement(order.OrderName),
+                ["total"] = JsonSerializer.SerializeToElement(order.TotalPrice),
+                ["currency"] = JsonSerializer.SerializeToElement("VND")
+            });
+
+        // Stage one request, not one message per channel; Notification owns channel selection.
+        // The caller saves this send with the order through the scoped EF bus Outbox.
+        var endpoint = await outbox.GetSendEndpoint(new Uri($"queue:{NotificationQueues.Critical}"));
+        await endpoint.Send(request, cancellationToken);
     }
 }

@@ -1,6 +1,9 @@
-﻿using Authentication.Application.Features.Auth.RegisterUser;
+using Authentication.Application.Features.Auth.RegisterUser;
 using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
+using MassTransit;
+using Microsoft.EntityFrameworkCore;
+using Notification.Contracts;
 
 
 namespace Authentication.Application.Features.Auth.ConfirmEmail
@@ -11,11 +14,15 @@ namespace Authentication.Application.Features.Auth.ConfirmEmail
 
     public class ConfirmEmailCommandHandler : ICommandHandler<ConfirmEmailCommand, Result<ConfirmEmailResult>>
     {
+        private readonly DbContext _db;
+        private readonly ISendEndpointProvider _outbox;
         private readonly UserManager<User> _userManager;
         private readonly IDataProtectionProvider _dataProtection;
         private readonly ILogger<ConfirmEmailCommandHandler> _logger;
-        public ConfirmEmailCommandHandler(UserManager<User> userManager, IDataProtectionProvider dataProtection, ILogger<ConfirmEmailCommandHandler> logger)
+        public ConfirmEmailCommandHandler(UserManager<User> userManager, IDataProtectionProvider dataProtection, ILogger<ConfirmEmailCommandHandler> logger, DbContext db, ISendEndpointProvider outbox)
         {
+            _db = db;
+            _outbox = outbox;
             _userManager = userManager;
             _dataProtection = dataProtection;
             _logger = logger;
@@ -72,6 +79,7 @@ namespace Authentication.Application.Features.Auth.ConfirmEmail
                 }
 
                 var token = payload.Token?.Replace(' ', '+');
+                await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
                 var confirmResult = await _userManager.ConfirmEmailAsync(user, token!);
 
                 if (!confirmResult.Succeeded)
@@ -81,6 +89,11 @@ namespace Authentication.Application.Features.Auth.ConfirmEmail
                     return Result<ConfirmEmailResult>.ResponseError(CodeStatus.ConfirmEmailFailed, Messages.ConfirmEmailFailed, HttpStatusCode.BadRequest, messageErrors);
                 }
 
+                var endpoint = await _outbox.GetSendEndpoint(new Uri("queue:notification.contacts"));
+                await endpoint.Send(new VerifiedEmailChanged(Guid.Parse(user.Id), user.Email!, DateTimeOffset.UtcNow),
+                    cancellationToken);
+                await _db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return Result<ConfirmEmailResult>.ResponseSuccess(new ConfirmEmailResult(true));
             }
             catch (Exception ex)

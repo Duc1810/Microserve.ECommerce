@@ -15,8 +15,10 @@ WORKDIR /src
 COPY ["Services/Ecommerce.Notification/Notification.API/Notification.API.csproj", "Services/Ecommerce.Notification/Notification.API/"]
 COPY ["BuildingBlocks/BuildingBlocks.Messaging/BuildingBlocks.Messaging.csproj", "BuildingBlocks/BuildingBlocks.Messaging/"]
 COPY ["BuildingBlocks/BuildingBlocks/BuildingBlocks.csproj", "BuildingBlocks/BuildingBlocks/"]
-COPY ["Services/Ecommerce.Notification/Notification.BLL/Notification.BLL.csproj", "Services/Ecommerce.Notification/Notification.BLL/"]
-COPY ["Services/Ecommerce.Notification/Notification.Data/Notification.Data.csproj", "Services/Ecommerce.Notification/Notification.Data/"]
+COPY ["Services/Ecommerce.Notification/Notification.Contracts/Notification.Contracts.csproj", "Services/Ecommerce.Notification/Notification.Contracts/"]
+COPY ["Services/Ecommerce.Notification/Notification.Domain/Notification.Domain.csproj", "Services/Ecommerce.Notification/Notification.Domain/"]
+COPY ["Services/Ecommerce.Notification/Notification.Application/Notification.Application.csproj", "Services/Ecommerce.Notification/Notification.Application/"]
+COPY ["Services/Ecommerce.Notification/Notification.Infrastructure/Notification.Infrastructure.csproj", "Services/Ecommerce.Notification/Notification.Infrastructure/"]
 RUN dotnet restore "./Services/Ecommerce.Notification/Notification.API/Notification.API.csproj"
 COPY . .
 WORKDIR "/src/Services/Ecommerce.Notification/Notification.API"

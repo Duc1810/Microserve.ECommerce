@@ -1,17 +1,17 @@
-﻿
+
 namespace Order.Application.Features.Commands.CreateOrder;
 
 
 public class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Result<CreateOrderResult>>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private IPublishEndpoint _publishEndpoint;
+    private readonly ISendEndpointProvider _notificationOutbox;
     private readonly ILogger<CreateOrderCommandHandler> _logger;
 
-    public CreateOrderCommandHandler(IUnitOfWork unitOfWork, IPublishEndpoint publishEndpoint, ILogger<CreateOrderCommandHandler> logger)
+    public CreateOrderCommandHandler(IUnitOfWork unitOfWork, ISendEndpointProvider notificationOutbox, ILogger<CreateOrderCommandHandler> logger)
     {
         _unitOfWork = unitOfWork;
-        _publishEndpoint = publishEndpoint;
+        _notificationOutbox = notificationOutbox;
         _logger = logger;
     }
 
@@ -30,9 +30,9 @@ public class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Res
 
             await _unitOfWork.GetRepository<OrderEntity>().AddAsync(order);
 
-            // Must happen BEFORE SaveAsync: the EF outbox only captures
-            // Publish() calls made during the SaveChanges that follows.
-            await _publishEndpoint.Publish(OrderNotification.From(order), cancellationToken);
+            // Must happen BEFORE SaveAsync: the EF outbox persists
+            // the staged send with the order in SaveChanges.
+            await OrderNotification.StageAsync(_notificationOutbox, order, cancellationToken);
 
             await _unitOfWork.SaveAsync();
 

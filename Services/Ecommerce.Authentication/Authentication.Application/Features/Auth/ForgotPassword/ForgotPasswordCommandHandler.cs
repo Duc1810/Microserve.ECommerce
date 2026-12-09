@@ -1,80 +1,46 @@
-﻿using BuildingBlocks.Messaging;
-using BuildingBlocks.Messaging.Events;
-using Microsoft.Extensions.Configuration;
+using System.Text.Json;
 using System.Web;
+using MassTransit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Notification.Contracts;
 
-namespace Authentication.Application.Features.Auth.ForgotPassword
+namespace Authentication.Application.Features.Auth.ForgotPassword;
+
+public sealed class ForgotPasswordCommandHandler(
+    UserManager<User> users, ILogger<ForgotPasswordCommandHandler> logger, IConfiguration config,
+    ISendEndpointProvider outbox, DbContext db) : ICommandHandler<ForgotPasswordCommand, Result<ForgotPasswordResult>>
 {
-    public class ForgotPasswordCommandHandler : ICommandHandler<ForgotPasswordCommand, Result<ForgotPasswordResult>>
+    public async Task<Result<ForgotPasswordResult>> Handle(ForgotPasswordCommand request, CancellationToken ct)
     {
-        private readonly UserManager<User> _userManager;
-        private readonly ILogger<ForgotPasswordCommandHandler> _logger;
-        private readonly IConfiguration _config;
-        private readonly IEventBus _eventBus;
-
-        public ForgotPasswordCommandHandler(
-            UserManager<User> userManager,
-            ILogger<ForgotPasswordCommandHandler> logger,
-            IConfiguration config,
-            IEventBus eventBus)
+        try
         {
-            _userManager = userManager;
-            _logger = logger;
-            _config = config;
-            _eventBus = eventBus;
-        }
-
-        public async Task<Result<ForgotPasswordResult>> Handle(ForgotPasswordCommand request, CancellationToken cancellationToken)
-        {
-            try
-            {
-                var logContext = new { Command = nameof(ForgotPasswordCommand), Email = request.Email };
-
-                var user = await _userManager.FindByEmailAsync(request.Email.ToString());
-                if (user == null)
-                {
-                    _logger.LogInformation($"[{nameof(Handle)}] forgot_password_nonexistent_email {logContext}");
-                    return Result<ForgotPasswordResult>.ResponseSuccess(new ForgotPasswordResult(true));
-                }
-
-                var token = await _userManager.GeneratePasswordResetTokenAsync(user);
-                var tokenEncoded = HttpUtility.UrlEncode(token);
-
-                var resetLink = BuildResetPasswordLink(user.Email!, tokenEncoded);
-
-                await PublishForgotPasswordEventAsync(user.Email!, token, resetLink);
-
+            var user = await users.FindByEmailAsync(request.Email.ToString());
+            if (user == null || !user.EmailConfirmed || string.IsNullOrWhiteSpace(user.Email) ||
+                !Guid.TryParse(user.Id, out var userId))
                 return Result<ForgotPasswordResult>.ResponseSuccess(new ForgotPasswordResult(true));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"[{nameof(Handle)}] unexpected_error");
-                return Result<ForgotPasswordResult>.ResponseError(
-                    code: ErrorCodes.InternalError,
-                    message: ErrorMessages.InternalServerError,
-                    status: HttpStatusCode.InternalServerError
-                );
-            }
+
+            var token = await users.GeneratePasswordResetTokenAsync(user);
+            var baseUrl = config["Auth:ResetPasswordUrl"] ?? "http://localhost:5151/reset-password";
+            var resetUrl = $"{baseUrl}?token={HttpUtility.UrlEncode(token)}&email={Uri.EscapeDataString(user.Email)}";
+            var id = Guid.NewGuid();
+            const string type = "auth.password-reset";
+            var notification = new NotificationRequested(id, type, userId, $"password-reset:{id:D}",
+                System.Diagnostics.Activity.Current?.TraceId.ToString(), DateTimeOffset.UtcNow, new()
+                {
+                    ["expectedEmail"] = JsonSerializer.SerializeToElement(user.Email),
+                    ["resetUrl"] = JsonSerializer.SerializeToElement(resetUrl)
+                });
+            var endpoint = await outbox.GetSendEndpoint(new Uri($"queue:{NotificationQueues.Critical}"));
+            await endpoint.Send(notification, ct);
+            await db.SaveChangesAsync(ct);
+            return Result<ForgotPasswordResult>.ResponseSuccess(new ForgotPasswordResult(true));
         }
-
-        private string BuildResetPasswordLink(string email, string tokenEncoded)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            var baseUrl = _config["Auth:ResetPasswordUrl"] ?? "http://localhost:5151/reset-password";
-            return $"{baseUrl}?token={tokenEncoded}&email={Uri.EscapeDataString(email)}";
-        }
-
-        private async Task PublishForgotPasswordEventAsync(string email, string token, string resetLink)
-        {
-            var registerEvent = new UserCreatedEvent
-            {
-                Email = email,
-                Token = token,
-                Title = "Đặt lại mật khẩu",
-                Message = "Nhấn vào liên kết để đặt lại mật khẩu.",
-                Href = resetLink
-            };
-
-            await _eventBus.PublishAsync(registerEvent, routingKeyName: "UserCreated");
+            logger.LogError("Could not enqueue the password reset notification: {ErrorType}", ex.GetType().Name);
+            return Result<ForgotPasswordResult>.ResponseError(ErrorCodes.InternalError, ErrorMessages.InternalServerError,
+                HttpStatusCode.InternalServerError);
         }
     }
 }
