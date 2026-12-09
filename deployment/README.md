@@ -20,8 +20,7 @@ The application is deployed across two EC2 instances:
   - ProductAPI (Port 5001)
   - CartAPI (Port 5002)
   - OrderAPI (Port 5003)
-  - EmailAPI (Port 5004)
-  - NotificationAPI (Port 5005)
+  - NotificationAPI, including email delivery (Port 5005)
 - **Infrastructure**:
   - PostgreSQL (Ports 5433, 5434, 5435)
   - Redis (Port 6379)
@@ -105,7 +104,6 @@ The application is deployed across two EC2 instances:
 | ProductAPI | 8080 | 5001 | API Gateway access |
 | CartAPI | 5027 | 5002 | API Gateway access |
 | OrderAPI | 8080 | 5003 | API Gateway access |
-| EmailAPI | 8080 | 5004 | API Gateway access |
 | NotificationAPI | 8080 | 5005 | API Gateway access |
 | ProductAPI gRPC | 7001 | 5246 | Internal service communication |
 

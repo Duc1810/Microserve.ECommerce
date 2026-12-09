@@ -1,8 +1,9 @@
-﻿using AutoMapper;
+using AutoMapper;
 using BuildingBlocks.Messaging.MassTransit;
 using BuildingBlocks.Observability.Behaviors;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Order.Application.Features.Commands.CheckoutOrder;
 using Order.Application.Features.Commands.CreateOrder;
 using System.Reflection;
 
@@ -25,6 +26,7 @@ namespace Order.Application
                 return config.CreateMapper();
             });
 
+            services.AddScoped<CheckoutReceiptCache>();
             services.AddValidatorsFromAssemblyContaining<CreateOrderCommandValidator>();
             services.AddMediatR(config =>
             {

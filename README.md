@@ -224,8 +224,7 @@ flowchart LR
     GW -->|product| Product["Product API · catalog and search"]
     GW -->|cart| Cart["Cart API"]
     GW -->|order| Order["Order API"]
-    GW -->|notification| Notify["Notification API"]
-    GW -->|email| Email["Email API"]
+    GW -->|notification and email| Notify["Notification API · SignalR and email"]
     Cart -->|gRPC 7001| Product
     Cart -->|HTTP| Order
     Order -->|gRPC 5028| Cart
@@ -242,6 +241,26 @@ flowchart LR
 ```
 
 The broker lines show transport configuration. Event publishers and consumers depend on the message contract. Gateway routes are defined in [ocelot.json](Gateways/APIGateway/Routers/ocelot.json), and host ports and internal endpoints are defined in the [Compose override](docker-compose.override.yml).
+
+#### Checkout retries and payment links
+
+Send a UUID in the `Idempotency-Key` header of `POST /gateway/order/checkout`. Generate it before submitting and reuse it, along with the same body, after a timeout or repeated click. Start a new key for a new checkout. The key is scoped to the authenticated customer. A completed checkout replays its response from Redis or PostgreSQL. Reusing its key with a different payload returns HTTP 409. The checkout response contains the order ID; payment link creation runs asynchronously. Poll `GET /gateway/order/{orderId}/payment-link` with the same user token to read the current link. See the [repeatable HTTP request](Services/Ecommerce.Order/Order.API/Order.API.http). The separate legacy Cart checkout and direct order creation endpoints have different contracts.
+
+Payment assigns one initial provider order code per order. Notification handles the existing email route and both email event subscriptions. Set `PAYOS_RETURN_URL` and `PAYOS_CANCEL_URL` to the storefront routes customers should reach after visiting PayOS. Supply `SMTP_HOST`, `SMTP_PORT`, `SMTP_EMAIL`, `SMTP_PASSWORD`, and `SMTP_DISPLAY_NAME` to Notification in Compose; stop the old Email worker during cutover so a legacy instance cannot continue sending directly.
+
+#### Testing checkout retries locally
+
+Use disposable databases and a dedicated Redis instance for these integration suites. The Order test exercises concurrent requests, cached responses and replay after cache eviction. Payment uses a fake payment provider. Notification uses a test mail transport.
+
+| Suite | Environment | Run from the repository root |
+| --- | --- | --- |
+| Order | `ORDER_TEST_POSTGRES`, `ORDER_TEST_REDIS` | `dotnet test Services/Ecommerce.Order/Order.IntegrationTests` |
+| Payment | `PAYMENT_TEST_POSTGRES` | `dotnet test Services/Ecommerce.Payment/PaymentService.IntegrationTests` |
+| Notification | `NOTIFICATION_TEST_POSTGRES` | `dotnet run --project Services/Ecommerce.Notification/Notification.IntegrationTests` |
+
+Verified on Linux with .NET 8 and PostgreSQL 15 (Redis 7 for Order): eight concurrent checkout requests produced one order and two distinct outbox events; sixteen duplicate payment commands produced one provider create call; the Notification suite verified replay, payload conflicts, one in-app dispatch, and recovery after a simulated email failure. Payment and email providers were test doubles.
+
+One initial payment link is supported per order. If creation times out, Payment reconciles the persisted provider code. An unresolved lookup requires investigation before another payment is attempted. SMTP delivery is at least once: a crash after the server accepts a message can lead to another delivery. The email worker reuses the message ID.
 
 #### Earlier architecture sketch
 

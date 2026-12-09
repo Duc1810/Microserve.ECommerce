@@ -1,4 +1,4 @@
-﻿using Authentication.Application.Abstractions;
+using Authentication.Application.Abstractions;
 using Authentication.Domain.Entities;
 using Authentication.Infrastructure.Data;
 using Authentication.Infrastructure.Data.Configurations;
@@ -13,6 +13,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Reflection;
+using MassTransit;
 
 namespace Authentication.Infrastructure
 {
@@ -27,6 +28,7 @@ namespace Authentication.Infrastructure
             services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseNpgsql(connectionString));
 
+            services.AddScoped<DbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
             services.AddScoped<ILogoutService, TokenService>();
             services.AddHttpClient<Application.Abstractions.ITokenService, TokenService>()
                 .ConfigurePrimaryHttpMessageHandler(() =>
@@ -83,11 +85,17 @@ namespace Authentication.Infrastructure
             services.AddAuthorization();
 
             // Messaging
-            services.AddMessageBroker(config, Assembly.GetExecutingAssembly());
+            services.AddMessageBroker(config, Assembly.GetExecutingAssembly(), configureExtra: bus =>
+            {
+                bus.AddEntityFrameworkOutbox<ApplicationDbContext>(options =>
+                {
+                    options.UsePostgres();
+                    options.UseBusOutbox();
+                });
+            });
             services.AddEventBus();
 
             return services;
         }
     }
 }
-

@@ -1,7 +1,9 @@
-﻿
+
 using Authentication.Domain.Enums;
-using BuildingBlocks.Messaging;
-using BuildingBlocks.Messaging.Events;
+using MassTransit;
+using Microsoft.EntityFrameworkCore;
+using Notification.Contracts;
+
 
 using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
@@ -13,19 +15,21 @@ public class RegisterUserCommandHandler : ICommandHandler<RegisterUserCommand, R
 {
     private readonly UserManager<User> _userManager;
     private readonly ILogger<RegisterUserCommandHandler> _logger;
-    private readonly IEventBus _eventBus;
+    private readonly ISendEndpointProvider _outbox;
+    private readonly DbContext _db;
     private readonly IDataProtectionProvider _dataProtection;
     private readonly string FrontendHref = "http://localhost:5151";
 
     public RegisterUserCommandHandler(
         UserManager<User> userManager,
         ILogger<RegisterUserCommandHandler> logger,
-        IEventBus eventBus,
+        ISendEndpointProvider outbox, DbContext db,
         IDataProtectionProvider dataProtection)
     {
         _userManager = userManager;
         _logger = logger;
-        _eventBus = eventBus;
+        _outbox = outbox;
+        _db = db;
         _dataProtection = dataProtection;
     }
 
@@ -58,6 +62,7 @@ public class RegisterUserCommandHandler : ICommandHandler<RegisterUserCommand, R
                 EmailConfirmed = false
             };
 
+            await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
             var createUser = await _userManager.CreateAsync(user, payLoad.Password);
 
             if (!createUser.Succeeded)
@@ -68,20 +73,26 @@ public class RegisterUserCommandHandler : ICommandHandler<RegisterUserCommand, R
                 return Result<RegisterUserResult>.ResponseError(CodeStatus.UserCreationFailed, $"{ErrorMessages.UserCreationFailed}: {errors}", HttpStatusCode.BadRequest, createUser.Errors);
             }
 
-            await _userManager.AddToRoleAsync(user, nameof(AuthRole.User));
+            var role = await _userManager.AddToRoleAsync(user, nameof(AuthRole.User));
+            if (!role.Succeeded) throw new InvalidOperationException("Could not assign the default role.");
 
             var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
 
             var confirmLink = await BuildConfirmLinkAsync(user, TimeSpan.FromHours(24), FrontendHref, token);
 
-            await _eventBus.PublishAsync(new UserCreatedEvent
-            {
-                Email = "nguyenbaminhduc2019@gmail.com",
-                Token = token,
-                Title = "Xác thực tài khoản",
-                Message = "Click link để xác thực",
-                Href = confirmLink
-            }, routingKeyName: "UserCreated");
+            var userId = Guid.Parse(user.Id);
+            var key = $"registration-confirmation:{userId:D}";
+            var id = new Guid(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)).AsSpan(0, 16));
+            const string type = "auth.registration-confirmation";
+            var endpoint = await _outbox.GetSendEndpoint(new Uri($"queue:{NotificationQueues.Critical}"));
+            await endpoint.Send(new NotificationRequested(id, type, userId, key, null, DateTimeOffset.UtcNow,
+                new()
+                {
+                    ["expectedEmail"] = JsonSerializer.SerializeToElement(normalizedEmail),
+                    ["confirmUrl"] = JsonSerializer.SerializeToElement(confirmLink)
+                }), cancellationToken);
+            await _db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             _logger.LogInformation($"[{nameof(Handle)}] success {logContext}");
             return Result<RegisterUserResult>.ResponseSuccess(new RegisterUserResult(Message: "User register successfully"));

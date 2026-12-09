@@ -1,124 +1,198 @@
-﻿using BuildingBlocks.Commands;
+using System.Data;
+using System.Security.Cryptography;
+using System.Text.Json;
+using BuildingBlocks.Commands;
 using Order.Application.Abstractions;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using OrderSubmittedItem = BuildingBlocks.Commands.OrderItemDto;
 
-namespace Order.Application.Features.Commands.CheckoutOrder
+namespace Order.Application.Features.Commands.CheckoutOrder;
+
+public class CheckoutHandler : ICommandHandler<CheckoutCommand, Result<CheckoutReceipt>>
 {
-    public class CheckoutHandler : ICommandHandler<CheckoutCommand, Result<CheckoutResponse>>
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly ICartServiceClient _cartServiceClient;
+    private readonly IPublishEndpoint _publishEndpoint;
+    private readonly ISendEndpointProvider _notificationSendEndpointProvider;
+    private readonly DbContext _databaseContext;
+    private readonly CheckoutReceiptCache _checkoutReceiptCache;
+    private readonly ILogger<CheckoutHandler> _logger;
+
+    public CheckoutHandler(
+        ICartServiceClient cartServiceClient,
+        IPublishEndpoint publishEndpoint,
+        ISendEndpointProvider notificationSendEndpointProvider,
+        DbContext databaseContext,
+        CheckoutReceiptCache checkoutReceiptCache,
+        ILogger<CheckoutHandler> logger)
     {
-        private readonly ICartServiceClient _cartServiceClient;
-        private readonly IUnitOfWork _unitOfWork;
-        private readonly IPublishEndpoint _publishEndpoint;
-        private readonly ILogger<CheckoutHandler> _logger;
+        _cartServiceClient = cartServiceClient;
+        _publishEndpoint = publishEndpoint;
+        _notificationSendEndpointProvider = notificationSendEndpointProvider;
+        _databaseContext = databaseContext;
+        _checkoutReceiptCache = checkoutReceiptCache;
+        _logger = logger;
+    }
 
-        public CheckoutHandler(
-            ICartServiceClient cartServiceClient,
-            IUnitOfWork unitOfWork,
-            IPublishEndpoint publishEndpoint,
-            ILogger<CheckoutHandler> logger)
+    public async Task<Result<CheckoutReceipt>> Handle(CheckoutCommand command, CancellationToken cancellationToken)
+    {
+        // Bind this idempotency key to the submitted body using the existing v1 serialization.
+        var cacheKey = CheckoutReceiptCache.BuildKey(command.Request.CustomerId, command.IdempotencyKey);
+        var requestBytes = JsonSerializer.SerializeToUtf8Bytes(command.Request, JsonOptions);
+        var requestHash = Convert.ToHexString(SHA256.HashData(requestBytes));
+
+        // Redis accelerates replay; the stored order receipt remains the durable fallback.
+        var cachedReceipt = await _checkoutReceiptCache.ReadAsync(cacheKey, cancellationToken);
+        if (cachedReceipt is not null)
         {
-            _cartServiceClient = cartServiceClient;
-            _unitOfWork = unitOfWork;
-            _publishEndpoint = publishEndpoint;
-            _logger = logger;
+            return ValidateReceiptAgainstRequest(cachedReceipt, requestHash);
         }
 
-        public async Task<Result<CheckoutResponse>> Handle(CheckoutCommand request, CancellationToken cancellationToken)
+        var checkoutResult = await CheckoutAsync(command, requestHash, cancellationToken);
+        if (checkoutResult.IsSuccess)
         {
-            _logger.LogInformation("Processing checkout for customer: {CustomerId}", request.CustomerId);
-
-            try
-            {
-                // Get the latest Cart from CartService (Source of Truth)
-                var cartResult = await _cartServiceClient.GetCartByUserIdAsync(request.CustomerId, cancellationToken);
-                if (!cartResult.IsSuccess)
-                {
-                    return Result<CheckoutResponse>.Failure((Error)cartResult.Error!);
-                }
-                var cart = cartResult.Value;
-                if (cart == null || !cart.Items.Any())
-                {
-                    return Result<CheckoutResponse>.Failure("CART_EMPTY", "Cannot checkout an empty cart", HttpStatusCode.BadRequest);
-                }
-
-                // Ensure Customer data exists locally
-                await EnsureCustomerSync(request.CustomerId, request.ShippingAddress);
-
-                // Create Order Entity from Cart Data
-                var order = CreateOrderEntity(request, cart);
-
-                // Persist to Database
-                await _unitOfWork.GetRepository<OrderEntity>().AddAsync(order);
-
-                // Publish Event to Trigger SAGA (Stock & Payment).
-                // Must happen BEFORE SaveAsync: the EF outbox only captures
-                // Publish() calls made during the SaveChanges that follows.
-                await PublishCheckoutEvent(order, request.ShippingAddress, cancellationToken);
-
-                await _unitOfWork.SaveAsync();
-
-                // Return OrderId (Saga will eventually provide the Payment URL)
-                return Result<CheckoutResponse>.ResponseSuccess(new CheckoutResponse(order.Id, string.Empty));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Checkout failed for customer {CustomerId}", request.CustomerId);
-                return Result<CheckoutResponse>.Failure("CHECKOUT_ERROR", "An error occurred during checkout", HttpStatusCode.InternalServerError);
-            }
+            await _checkoutReceiptCache.WriteAsync(cacheKey, checkoutResult.Value!, cancellationToken);
         }
 
-        private OrderEntity CreateOrderEntity(CheckoutCommand request, CartResponse cart)
-        {
-            var address = Address.Of(request.ShippingAddress.UserName, request.ShippingAddress.EmailAddress,
-                                    request.ShippingAddress.AddressLine, request.ShippingAddress.State, request.ShippingAddress.ZipCode);
+        return checkoutResult;
+    }
 
-            var order = OrderEntity.Create(Guid.NewGuid(), request.CustomerId, request.OrderName, address, address);
-
-            foreach (var item in cart.Items)
-            {
-                order.Add(item.ProductId, item.Quantity, item.Price);
-            }
-            return order;
-        }
-
-        private async Task EnsureCustomerSync(Guid customerId, AddressDto address)
-        {
-            var genericRepository = _unitOfWork.GetRepository<Customer>();
-            var existing = await genericRepository.GetByPropertyAsync(c => c.Id == customerId);
-            if (existing == null)
-            {
-                var newCustomer = Customer.Create(customerId, address.UserName, address.EmailAddress);
-                await genericRepository.AddAsync(newCustomer);
-                await _unitOfWork.SaveAsync();
-            }
-        }
-        private async Task PublishCheckoutEvent(
-        OrderEntity order,
-        AddressDto address,
+    private async Task<Result<CheckoutReceipt>> CheckoutAsync(
+        CheckoutCommand command,
+        string requestHash,
         CancellationToken cancellationToken)
+    {
+        var customerId = command.Request.CustomerId;
+        // Replay must still succeed after checkout has cleared the cart.
+        var existingReceipt = await FindReceiptAsync(customerId, command.IdempotencyKey, cancellationToken);
+        if (existingReceipt is not null)
         {
-            _logger.LogInformation("[Checkout] Publishing OrderSubmittedEvent for OrderId: {OrderId}", order.Id);
+            return ValidateReceiptAgainstRequest(existingReceipt, requestHash);
+        }
 
-            await _publishEndpoint.Publish<IOrderSubmittedEvent>(new
-            {
-                OrderId = order.Id,
-                UserId = order.CustomerId.ToString(),
-                TotalAmount = order.TotalPrice,
+        // Remote cart I/O happens before the transaction and customer lock are opened.
+        var cartResult = await _cartServiceClient.GetCartByUserIdAsync(customerId, cancellationToken);
+        if (!cartResult.IsSuccess)
+        {
+            return Result<CheckoutReceipt>.Failure(cartResult.Error!.Value);
+        }
 
-                Items = order.OrderItems.Select(item => new BuildingBlocks.Commands.OrderItemDto
-                {
-                    ProductId = item.ProductId.ToString(),
-                    Quantity = item.Quantity,
-                    UnitPrice = item.Price
-                }).ToList()
+        var cart = cartResult.Value;
+        if (cart is null || !cart.Items.Any())
+        {
+            return Result<CheckoutReceipt>.Failure(
+                "CART_EMPTY", "Cannot checkout an empty cart", HttpStatusCode.BadRequest);
+        }
 
-            }, cancellationToken);
+        return await CheckoutInTransactionAsync(command, cart, requestHash, cancellationToken);
+    }
 
-            _logger.LogInformation("[Saga] Order Submitted Event published successfully for OrderId: {OrderId}", order.Id);
+    private async Task<Result<CheckoutReceipt>> CheckoutInTransactionAsync(
+        CheckoutCommand command,
+        CartResponse cart,
+        string requestHash,
+        CancellationToken cancellationToken)
+    {
+        var request = command.Request;
+        var customerId = request.CustomerId;
+        await using var transaction = await _databaseContext.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted, cancellationToken);
+        await AcquireCustomerLockAsync(customerId, cancellationToken);
+
+        // Both requests may have fetched the same cart; only the lock holder may create an order.
+        // Recheck the receipt because the previous holder may already have committed this key.
+        var existingReceipt = await FindReceiptAsync(customerId, command.IdempotencyKey, cancellationToken);
+        if (existingReceipt is not null)
+        {
+            return ValidateReceiptAgainstRequest(existingReceipt, requestHash);
+        }
+
+        await EnsureCustomerExistsAsync(customerId, request.ShippingAddress, cancellationToken);
+        var order = CreateOrder(request, cart);
+        var response = ApiResponseNew<CheckoutResponse>.Ok(
+            new CheckoutResponse(order.Id, string.Empty), "Successful");
+        var receipt = new CheckoutReceipt(requestHash, (int)HttpStatusCode.OK, JsonSerializer.Serialize(response, JsonOptions));
+
+        // Save the original response on the order so replay does not reconstruct it from live data.
+        order.RecordCheckout(command.IdempotencyKey, requestHash, receipt.StatusCode, receipt.Body);
+        _databaseContext.Set<OrderEntity>().Add(order);
+
+        // This single SaveChanges persists the order, its receipt, and both staged Outbox messages.
+        // The relay forwards messages only after the database transaction commits.
+        await StageOrderEventsAsync(order, cancellationToken);
+        await _databaseContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return Result<CheckoutReceipt>.ResponseSuccess(receipt);
+    }
+
+    // Read the persisted receipt without tracking or querying the cart again.
+    private Task<CheckoutReceipt?> FindReceiptAsync(
+        Guid customerId, Guid idempotencyKey, CancellationToken cancellationToken) =>
+        _databaseContext.Set<OrderEntity>()
+            .AsNoTracking()
+            .Where(order => order.CustomerId == customerId && order.IdempotencyKey == idempotencyKey)
+            .Select(order => new CheckoutReceipt(
+                order.CheckoutRequestHash!, order.CheckoutStatusCode!.Value, order.CheckoutResponseBody!))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    private Task AcquireCustomerLockAsync(Guid customerId, CancellationToken cancellationToken) =>
+        // Serialize checkouts for this customer; PostgreSQL releases the lock on commit or rollback.
+        _databaseContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({customerId.ToString("D")}, 0))", cancellationToken);
+
+    private async Task EnsureCustomerExistsAsync(
+        Guid customerId, AddressDto shippingAddress, CancellationToken cancellationToken)
+    {
+        var customers = _databaseContext.Set<Customer>();
+        var exists = await customers.AnyAsync(customer => customer.Id == customerId, cancellationToken);
+        if (!exists)
+        {
+            customers.Add(Customer.Create(customerId, shippingAddress.UserName, shippingAddress.EmailAddress));
         }
     }
+
+    private async Task StageOrderEventsAsync(OrderEntity order, CancellationToken cancellationToken)
+    {
+        // The saga and Notification receive independent messages through the same scoped EF bus Outbox.
+        await _publishEndpoint.Publish<IOrderSubmittedEvent>(new
+        {
+            OrderId = order.Id,
+            UserId = order.CustomerId.ToString(),
+            TotalAmount = order.TotalPrice,
+            Items = order.OrderItems.Select(item => new OrderSubmittedItem
+            {
+                ProductId = item.ProductId.ToString(),
+                Quantity = item.Quantity,
+                UnitPrice = item.Price
+            }).ToList()
+        }, cancellationToken);
+
+        await OrderNotification.StageAsync(_notificationSendEndpointProvider, order, cancellationToken);
+        _logger.LogInformation("Staged checkout events for order {OrderId}", order.Id);
+    }
+
+    private static OrderEntity CreateOrder(CheckoutRequest request, CartResponse cart)
+    {
+        var shippingAddress = request.ShippingAddress;
+        var address = Address.Of(shippingAddress.UserName, shippingAddress.EmailAddress,
+            shippingAddress.AddressLine, shippingAddress.State, shippingAddress.ZipCode);
+        var order = OrderEntity.Create(Guid.NewGuid(), request.CustomerId, request.OrderName, address, address);
+
+        foreach (var item in cart.Items)
+        {
+            order.Add(item.ProductId, item.Quantity, item.Price);
+        }
+
+        return order;
+    }
+
+    // Reusing the same key is a replay only when the request body still has the same hash.
+    private static Result<CheckoutReceipt> ValidateReceiptAgainstRequest(CheckoutReceipt receipt, string requestHash) =>
+        receipt.RequestHash == requestHash
+            ? Result<CheckoutReceipt>.ResponseSuccess(receipt)
+            : Result<CheckoutReceipt>.Failure(
+                "IDEMPOTENCY_CONFLICT",
+                "This Idempotency-Key was already used with a different checkout request.",
+                HttpStatusCode.Conflict);
 }

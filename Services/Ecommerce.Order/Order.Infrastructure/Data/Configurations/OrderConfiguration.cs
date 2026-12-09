@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Order.Domain.Enums;
 using Order.Domain.Models;
@@ -10,6 +10,9 @@ namespace Order.Infrastructure.Data.Configurations
         public void Configure(EntityTypeBuilder<Order.Domain.Models.Order> builder)
         {
             builder.HasKey(o => o.Id);
+            builder.HasIndex(o => o.CustomerId);
+            builder.HasIndex(o => new { o.CustomerId, o.IdempotencyKey }).IsUnique();
+            builder.Property(o => o.CheckoutRequestHash).HasMaxLength(64);
             
 
             builder.HasOne<Customer>()

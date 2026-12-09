@@ -1,6 +1,0 @@
-@Email.API_HostAddress = http://localhost:5139
-
-GET {{Email.API_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

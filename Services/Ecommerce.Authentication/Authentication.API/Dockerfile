@@ -17,6 +17,7 @@ COPY ["BuildingBlocks/BuildingBlocks/BuildingBlocks.csproj", "BuildingBlocks/Bui
 COPY ["Services/Ecommerce.Authentication/Authentication.Application/Authentication.Application.csproj", "Services/Ecommerce.Authentication/Authentication.Application/"]
 COPY ["Services/Ecommerce.Authentication/Authentication.Domain/Authentication.Domain.csproj", "Services/Ecommerce.Authentication/Authentication.Domain/"]
 COPY ["Services/Ecommerce.Authentication/Authentication.Infrastructure/Authentication.Infrastructure.csproj", "Services/Ecommerce.Authentication/Authentication.Infrastructure/"]
+COPY ["Services/Ecommerce.Notification/Notification.Contracts/Notification.Contracts.csproj", "Services/Ecommerce.Notification/Notification.Contracts/"]COPY ["BuildingBlocks/BuildingBlocks.Messaging/BuildingBlocks.Messaging.csproj", "BuildingBlocks/BuildingBlocks.Messaging/"]
 RUN dotnet restore "./Services/Ecommerce.Authentication/Authentication.API/Authentication.API.csproj"
 COPY . .
 WORKDIR "/src/Services/Ecommerce.Authentication/Authentication.API"

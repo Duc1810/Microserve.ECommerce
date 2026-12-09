@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -19,4 +19,7 @@
 	  <PackageReference Include="FluentValidation.AspNetCore" Version="10.2.2" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="../../Ecommerce.Notification/Notification.Contracts/Notification.Contracts.csproj" />
+  </ItemGroup>
 </Project>

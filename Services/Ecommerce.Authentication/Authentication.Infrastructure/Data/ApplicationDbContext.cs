@@ -1,6 +1,7 @@
-﻿using Authentication.Domain.Entities;
+using Authentication.Domain.Entities;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using MassTransit;
 
 
 namespace Authentication.Infrastructure.Data
@@ -12,7 +13,12 @@ namespace Authentication.Infrastructure.Data
         {
 
         }
-
-       
+        protected override void OnModelCreating(ModelBuilder builder)
+        {
+            base.OnModelCreating(builder);
+            builder.AddInboxStateEntity();
+            builder.AddOutboxMessageEntity();
+            builder.AddOutboxStateEntity();
+        }
     }
 }

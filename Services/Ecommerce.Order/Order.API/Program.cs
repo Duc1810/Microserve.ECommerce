@@ -7,7 +7,9 @@ using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Order.Application;
+using Microsoft.EntityFrameworkCore;
 using Order.Infrastructure;
+using Order.Infrastructure.Migrations;
 using Order.Infrastructure.Data;
 using Ordering.Infrastructure.Data.Extensions;
 
@@ -67,7 +69,8 @@ using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
-    dbContext.Database.EnsureCreated(); 
+    if (!dbContext.Database.EnsureCreated())
+        dbContext.Database.ExecuteSqlRaw(CheckoutIdempotency.UpgradeSql);
 
     if (!dbContext.Customers.Any())
         dbContext.Customers.AddRange(InitialData.Customers);

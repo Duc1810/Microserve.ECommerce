@@ -1,18 +1,17 @@
-﻿
+
 namespace Order.Application.Features.Commands.CreateOrder;
 
 
 public class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Result<CreateOrderResult>>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private IPublishEndpoint _publishEndpoint;
+    private readonly ISendEndpointProvider _notificationOutbox;
     private readonly ILogger<CreateOrderCommandHandler> _logger;
-    private const string AppBaseUrl = "https://localhost:7180";
 
-    public CreateOrderCommandHandler(IUnitOfWork unitOfWork, IPublishEndpoint publishEndpoint, ILogger<CreateOrderCommandHandler> logger)
+    public CreateOrderCommandHandler(IUnitOfWork unitOfWork, ISendEndpointProvider notificationOutbox, ILogger<CreateOrderCommandHandler> logger)
     {
         _unitOfWork = unitOfWork;
-        _publishEndpoint = publishEndpoint;
+        _notificationOutbox = notificationOutbox;
         _logger = logger;
     }
 
@@ -31,9 +30,9 @@ public class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Res
 
             await _unitOfWork.GetRepository<OrderEntity>().AddAsync(order);
 
-            // Must happen BEFORE SaveAsync: the EF outbox only captures
-            // Publish() calls made during the SaveChanges that follows.
-            await PublishOrderCreatedAsync(order, request.Order, cancellationToken);
+            // Must happen BEFORE SaveAsync: the EF outbox persists
+            // the staged send with the order in SaveChanges.
+            await OrderNotification.StageAsync(_notificationOutbox, order, cancellationToken);
 
             await _unitOfWork.SaveAsync();
 
@@ -100,33 +99,4 @@ public class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Res
         }
         return newOrder;
     }
-
-
-    private async Task PublishOrderCreatedAsync(
-        OrderEntity order,
-        OrderDto orderDto,
-        CancellationToken cancellationToken)
-    {
-        var createOrderEvent = new CreatedEvent
-        {
-            UserId = orderDto.CustomerId,
-            Title = Messages.OrderCreatedTitle,
-            Message = Messages.FormatOrderCreatedMessage(order.Id, order.OrderName, order.OrderItems.Count, order.TotalPrice),
-            Href = $"{AppBaseUrl}/Orders/{order.Id}",
-            Email = orderDto.ShippingAddress.EmailAddress,
-            FullName = orderDto.ShippingAddress.UserName,
-            OrderId = order.Id,
-            Price = order.TotalPrice,
-            TotalItem = order.OrderItems.Count,
-            Items = order.OrderItems.Select(oi => new CreatedEventItem
-            {
-                ProductId = oi.ProductId,
-                Quantity = oi.Quantity
-            }).ToList()
-        };
-
-        await _publishEndpoint.Publish(createOrderEvent, cancellationToken);
-    }
 }
-
-

@@ -27,9 +27,13 @@ builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepositor
 // Payment Services
 builder.Services.AddScoped<ITransactionService, TransactionService>();
 builder.Services.AddScoped<IPayOSService, PayOSService>();
+builder.Services.AddHostedService<PaymentAttemptWorker>();
 
 // PayOS Configuration
-builder.Services.Configure<PayOSConfig>(builder.Configuration.GetSection("PayOS"));
+builder.Services.AddOptions<PayOSConfig>().BindConfiguration("PayOS")
+    .Validate(c => IsHttpUrl(c.ReturnUrl) && IsHttpUrl(c.CancelUrl),
+        "Configure absolute HTTP(S) URLs for PayOS:ReturnUrl and PayOS:CancelUrl")
+    .ValidateOnStart();
 
 // MassTransit Configuration
 builder.Services.AddMassTransit(x =>
@@ -56,7 +60,12 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
-    dbContext.Database.EnsureCreated();
+    await dbContext.Database.EnsureCreatedAsync();
+    await using var transaction = await dbContext.Database.BeginTransactionAsync();
+    await using var schema = typeof(PaymentDbContext).Assembly.GetManifestResourceStream("PaymentService.PaymentAttempts.sql")!;
+    using var reader = new StreamReader(schema);
+    await dbContext.Database.ExecuteSqlRawAsync(await reader.ReadToEndAsync());
+    await transaction.CommitAsync();
 }
 
 // Configure the HTTP request pipeline.
@@ -73,3 +82,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+static bool IsHttpUrl(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
+    && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
